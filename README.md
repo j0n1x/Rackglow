@@ -1,23 +1,26 @@
 # rackglow
 
-A live map of your homelab that builds itself. Running machines pulse, dots travel along the
-connections, and you can drag every machine to where you want it.
+**A live map of your homelab that builds itself.** It finds your machines and containers, shows what is
+running and how busy it is, and highlights what has stopped.
 
-![A dark map of an example homelab: Proxmox, its virtual machines and a Docker host with grouped containers](docs/live.png)
+![Animated map of an example homelab: dots travel from the internet to Proxmox, its virtual machines and a Docker host, then the view zooms in on the containers](docs/live.gif)
 
 <sub>Example data from the built-in demo, not a real network.</sub>
 
-rackglow is based on [homelab-map](https://github.com/LionCityGaming/homelab-map), which does the hard
-part: finding your machines and containers. rackglow adds the animated map. The original picture view
-is still there under **Classic**.
+[Install](#install) · [Keep it private](#keep-it-private) · [Licence](#licence)
 
 ## What it does
 
-- Finds devices, VMs, LXCs and containers through Proxmox, Docker, UniFi and Caddy, all read-only
-- CPU, memory and traffic of Proxmox machines every 10 seconds, plus NVIDIA temperatures if you want them
-- Updates by itself about once a minute; stopped machines turn red and their line goes still
-- Drag machines, pan, zoom and pinch; works on a phone. Positions are remembered in your browser
+- **Finds everything itself.** Devices, VMs, LXCs and containers through Proxmox, Docker, UniFi and Caddy, all read-only
+- **Shows live load.** CPU, memory and traffic of Proxmox machines every 10 seconds, plus NVIDIA temperatures if you want them
+- **Makes problems visible.** Stopped machines turn red with a dashed line, high load turns yellow, then red
+- **Arranges itself for your screen.** A tree on a computer, an indented list on a phone. Drag machines where you want them; your browser remembers
+- **Traces the way.** Point at a machine to light up its connection back to the internet; click it for details
 - Dark and light, English and German, and it respects "reduce motion"
+
+| Light | Phone |
+| --- | --- |
+| <img src="docs/light.png" alt="The same map in the light theme" width="620"> | <img src="docs/phone.png" alt="The map on a phone, as an indented list" width="180"> |
 
 Dots towards a Proxmox VM or LXC move faster the more traffic it has. Everywhere else they only show that
 both ends are running.
@@ -44,6 +47,10 @@ docker compose up -d --build
 
 Open `http://<this machine>:8080`. All settings are explained in `config.example.yaml`.
 
+**Update later:** `git pull && docker compose up -d --build`
+
+**As a file:** the map is also drawn as a still picture at `/map.png`, `/map.pdf` and `/map.drawio`.
+
 **Proxmox token:** Datacenter > Permissions > API Tokens, then give the token itself the `PVEAuditor` role on `/`.
 
 **Another Docker host:** run `tecnativa/docker-socket-proxy` there with `CONTAINERS=1`, reachable only
@@ -67,4 +74,5 @@ python -m unittest discover tests
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE). Original work by the homelab-map contributors.
+MIT, see [LICENSE](LICENSE). rackglow is based on [homelab-map](https://github.com/LionCityGaming/homelab-map),
+which does the hard part: finding your machines and containers. Original work by the homelab-map contributors.

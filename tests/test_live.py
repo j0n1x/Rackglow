@@ -8,6 +8,7 @@ import copy
 from homelab_map import runner, stats
 from homelab_map.config import DEFAULTS
 from homelab_map.model import Graph, Node
+from homelab_map.outputs import web
 
 
 class LiveMap(unittest.TestCase):
@@ -27,6 +28,18 @@ class LiveMap(unittest.TestCase):
             cfg["outputs"]["files"]["enabled"] = cfg["outputs"]["web"]["enabled"] = False
             runner.run_once(cfg, {})
             self.assertIn("NAS", (Path(d) / "output" / "graph.json").read_text("utf8"))
+
+
+    def test_start_page_is_the_live_map_and_the_old_viewer_is_removed(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "classic.html").write_text("old", "utf8")
+            server = web.start(d, 0)
+            server.shutdown()
+            server.server_close()
+            self.assertFalse((Path(d) / "classic.html").exists())
+            page = (Path(d) / "index.html").read_text("utf8")
+            self.assertIn("graph.json", page)
+            self.assertNotIn("classic", page)
 
 
 class LiveNumbers(unittest.TestCase):
