@@ -39,6 +39,7 @@ DEFAULTS = {
             "verify_tls": False,
             "include_stopped": True,
         },
+        "gpu": [],                       # [{ip or name, url}]: see extras/gpu_stats.py
         "docker": {
             "hosts": [],                 # [{name?, ip, endpoint}]
         },

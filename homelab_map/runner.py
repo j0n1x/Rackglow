@@ -48,12 +48,14 @@ def clear(state, key):
     state.setdefault("alerts", {}).pop(key, None)
 
 
-def run_once(cfg, state, force=False):
+def run_once(cfg, state, force=False, stats=None):
     data_dir = cfg["data_dir"]
     out_dir = os.path.join(data_dir, "output")
     os.makedirs(out_dir, exist_ok=True)
     graph = collect(cfg)
 
+    if stats:
+        stats.update_targets(graph)
     _write(out_dir, "graph.json", graph_json(cfg, graph))  # for the live map, on every check
 
     # Warnings: alert only the ones that are new since the last run
@@ -165,11 +167,16 @@ def run_forever(cfg):
         from .outputs import web
         web.start(os.path.join(data_dir, "output"), int(cfg["outputs"]["web"]["port"]))
         log(f"web viewer on port {cfg['outputs']['web']['port']}")
+    stats = None
+    if cfg["outputs"]["web"]["enabled"] and (cfg["sources"]["proxmox"]["enabled"] or cfg["sources"]["gpu"]):
+        from .stats import Stats
+        stats = Stats(cfg, lambda data: _write(os.path.join(data_dir, "output"), "stats.json", data), log)
+        stats.start()
     while True:
         started = time.time()
         state = load_state(data_dir)
         try:
-            run_once(cfg, state)
+            run_once(cfg, state, stats=stats)
             clear(state, "crash")
         except Exception as e:  # keep going; a source or output being down shouldn't stop the loop
             log(f"run failed: {e!r}")

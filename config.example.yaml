@@ -42,6 +42,11 @@ sources:
   #   token_id: ${PROXMOX_TOKEN_ID}
   #   token_secret: ${PROXMOX_TOKEN_SECRET}
 
+  # NVIDIA GPUs: temperature and load on the live map. Run extras/gpu_stats.py on that machine.
+  # gpu:
+  #   - ip: 192.168.1.30             # the machine it's drawn on
+  #     url: http://192.168.1.30:9101
+
   # Docker hosts. "ip" ties the host to a device found above (or it's added on its own).
   # docker-proxy is the read-only socket proxy from docker-compose.yml, for this machine.
   # For another host, run tecnativa/docker-socket-proxy there and point at it.

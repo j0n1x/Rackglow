@@ -93,6 +93,7 @@ def apply(graph, cfg, data_dir):
         elif node.kind == "vm":  # UniFi's guess was wrong: this is a host
             node.kind = "physical"
         host_ids[h["name"]] = node.id
+        node.extra["pve"] = f"node/{h['name']}"
     for g in raw["guests"]:
         if g["status"] != "running" and not cfg["include_stopped"]:
             continue
@@ -107,3 +108,4 @@ def apply(graph, cfg, data_dir):
         node.state = "running" if g["status"] == "running" else "stopped"
         node.lane, node.lane_kind = "", ""
         node.extra["vmid"] = g["vmid"]
+        node.extra["pve"] = f"guest/{g['vmid']}"

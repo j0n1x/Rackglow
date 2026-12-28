@@ -14,11 +14,13 @@ is still there under **Classic**.
 ## What it does
 
 - Finds devices, VMs, LXCs and containers through Proxmox, Docker, UniFi and Caddy, all read-only
+- CPU, memory and traffic of Proxmox machines every 10 seconds, plus NVIDIA temperatures if you want them
 - Updates by itself about once a minute; stopped machines turn red and their line goes still
 - Drag machines, pan, zoom and pinch; works on a phone. Positions are remembered in your browser
 - Dark and light, English and German, and it respects "reduce motion"
 
-The dots are decoration. They show that both ends are running, not how much traffic flows.
+Dots towards a Proxmox VM or LXC move faster the more traffic it has. Everywhere else they only show that
+both ends are running.
 
 ## Install
 
@@ -46,6 +48,10 @@ Open `http://<this machine>:8080`. All settings are explained in `config.example
 
 **Another Docker host:** run `tecnativa/docker-socket-proxy` there with `CONTAINERS=1`, reachable only
 from your own network, and add it under `docker.hosts`.
+
+**GPU temperature:** copy `extras/gpu_stats.py` to the machine with the NVIDIA card, start it with
+`python3 gpu_stats.py <its address> 9101` and add the address under `sources.gpu`. It has no login either,
+so bind it to a private address.
 
 ## Keep it private
 
