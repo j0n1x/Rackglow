@@ -73,7 +73,7 @@ sources:
 #     ip: 192.168.1.20
 #     kind: physical             # gateway | switch | ap | physical | vm | lxc | client
 #     parent: Office Switch      # what it plugs into: a name, IP or MAC
-#     check: 192.168.1.20:22     # turns red when nothing answers here; without it, always shown as running
+#     check: 192.168.1.20:22     # "not reachable" when nothing answers here; without it, always shown as running
 #     services:                  # what runs on it, when its Docker can't be read
 #       - {name: Vaultwarden, check: "192.168.1.20:8080", url: https://vault.example.com, group: Security}
 #   - name: Rented server

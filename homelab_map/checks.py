@@ -3,11 +3,12 @@
 A device counts as up when it answers at all, so a refused connection is enough. A service has to
 accept the connection.
 """
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 import socket
 
 TIMEOUT = 3
 TRIES = 2       # one lost packet shouldn't turn a card red
+LIMIT = TIMEOUT * TRIES + 2     # for all of them together: looking up a host name has no timeout of its own
 
 
 def parse(target):
@@ -46,9 +47,12 @@ def apply(graph):
             graph.warn(f"WARNING: {node.name}: check {e}")
     if not todo:
         return
-    with ThreadPoolExecutor(max_workers=16) as pool:
-        up = list(pool.map(lambda t: answers(t[1], t[2], refused_is_up=t[0].kind != "container"), todo))
-    for (node, _, _), ok in zip(todo, up):
-        if not ok and node.state == "running":
+    pool = ThreadPoolExecutor(max_workers=len(todo))
+    jobs = [pool.submit(answers, host, port, node.kind != "container") for node, host, port in todo]
+    done, _ = wait(jobs, timeout=LIMIT)
+    pool.shutdown(wait=False)
+    for (node, _, _), job in zip(todo, jobs):
+        # a machine its own source already reports as stopped keeps that state: no answer is expected
+        if not (job in done and job.result()) and node.state == "running":
             node.state = "offline"
             graph.warn(f"WARNING: {node.name} does not answer at {node.extra['check']}")
