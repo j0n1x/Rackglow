@@ -12,6 +12,8 @@ running and how busy it is, and highlights what has stopped.
 ## What it does
 
 - **Finds everything itself.** Devices, VMs, LXCs and containers through Proxmox, Docker, UniFi and Caddy, all read-only
+- **Takes in the rest.** Add a rented server or an old laptop in `config.yaml`; with a `check` address it turns red when it
+  stops answering
 - **Shows live load.** CPU, memory and traffic of Proxmox machines every 10 seconds, plus NVIDIA temperatures if you want them
 - **Makes problems visible.** Stopped machines turn red with a dashed line, high load turns yellow, then red
 - **Arranges itself for your screen.** A tree on a computer, an indented list on a phone. Drag machines where you want them; your browser remembers

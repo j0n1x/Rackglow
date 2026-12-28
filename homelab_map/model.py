@@ -51,7 +51,7 @@ class Node:
     lane: str = ""              # title of the lane it's drawn in, if any
     lane_kind: str = ""         # "network" | "vpn" | "group" (container group) | "auto"
     port: str = ""              # containers: ":8080", or "no web UI"
-    state: str = "running"      # running | stopped
+    state: str = "running"      # running | stopped | offline (its check gets no answer)
     public: bool = False        # reachable from the internet through the reverse proxy
     url: str = ""
     network: str = ""
@@ -62,7 +62,7 @@ class Node:
     def sub(self):
         """Second line of the label."""
         if self.state != "running":
-            return "stopped"
+            return self.state
         if self.kind == "container":
             return self.port or "no web UI"
         return self.ip
