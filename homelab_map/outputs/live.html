@@ -92,10 +92,15 @@ $('msg').textContent = T.load;
 let theme = mem.get('theme') || 'dark';
 // Demo mode: for filming or sharing the screen. Addresses, hostnames in URLs and ports become placeholders; the data itself is untouched.
 let demo = mem.get('demo') === true;
-const mask = s => demo ? String(s ?? '').replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, '192.168.x.x').replace(/(^|[^\w.])(\d+)(?=\b)/g, (m, a, d) => d.length >= 2 && d.length <= 5 && /:$/.test(a) ? a + 'xxxx' : m).replace(/^(https?:\/\/)[^\/:]+/, '$1host') : (s ?? '');
+const mask = s => !demo ? s ?? '' : String(s ?? '')
+  .replace(/(https?:\/\/)(?:\[[^\]\s]*\]|[^\s\/:"'<>\[\]]+)/gi, '$1host')                                       // host names in links
+  .replace(/(?<![\w.-])(?=[\d.-]*[a-z_])[\w-]+(?:\.[\w-]+)+(?=:\d)|[\w.-]+\.ts\.net\b/gi, 'host')               // ... and in front of a port
+  .replace(/\b\d{1,3}(?:\.\d{1,3}){3}(?:\/\d{1,2})?(?![\d.])/g, '192.168.x.x')
+  .replace(/(?<![\w:])(?=[\da-f:]*[a-f:]{2}|(?:[^:]*:){4})(?:[\da-f]{0,4}:){2,7}[\da-f]{0,4}(?:%\w+)?(?:\/\d{1,3})?(?![\w:])/gi, 'xxxx::x')  // IPv6 and MAC
+  .replace(/:\d{2,5}\b/g, ':xxxx');
 const link = (a, u) => { a.target = '_blank'; a.rel = 'noopener'; if (demo) { a.setAttribute('role', 'button'); a.tabIndex = 0; a.style.cursor = 'pointer'; a.onclick = () => open_(u); a.onkeydown = e => { if (e.key === 'Enter') open_(u); }; } else a.href = u; };  // no href while filming: browsers show it on hover
 const open_ = u => window.open(u, '_blank', 'noopener');
-function demoPaint() { $('demo').setAttribute('aria-pressed', demo); $('demo').title = demo ? T.demoOn : T.demo; if (data) redraw(); if (open && !$('info').hidden) info(open); }
+function demoPaint() { $('demo').setAttribute('aria-pressed', demo); $('demo').title = demo ? T.demoOn : T.demo; if (data) redraw(); if (!$('info').hidden) open ? info(open) : warnList(); if (popped) popup(popped); }
 const hue = c => HUE[c][theme === 'light' ? 1 : 0];
 function paint() { document.documentElement.dataset.theme = theme; for (const id in cards) cards[id].style.setProperty('--c', hue(cards[id].hue)); }
 
@@ -195,7 +200,7 @@ function draw() {
   }
   const laneHue = {}; let li = 0;
   for (const h of L.heads) {
-    const e = el('div', 'g', stage); e.textContent = demo ? String(h.t).replace(/\b\d{1,3}(?:\.\d{1,3}){3}(?:\/\d+)?/g, '192.168.x.x') : h.t; laneHue[h.t] ??= LANES[li++ % LANES.length];
+    const e = el('div', 'g', stage); e.textContent = mask(h.t); laneHue[h.t] ??= LANES[li++ % LANES.length];
     Object.assign(e.style, {left: h.x + 'px', top: h.y + 'px', width: 2 * CW + 'px'});
   }
   data.nodes.forEach((n, i) => {
@@ -295,20 +300,21 @@ function href(n) {  // the address a box opens: its own URL, or http://<docker h
   if (/^https?:\/\//.test(n.url || '')) return n.url;
   const port = (n.port || '').match(/^:(\d+)$/);
   if (!port) return '';
-  for (let p = by[n.parent]; p; p = by[p.parent]) if (p.ip) return `http://${p.ip}:${port[1]}`;
+  for (let p = by[n.parent]; p; p = by[p.parent]) if (p.ip) return `http://${p.ip.includes(':') ? `[${p.ip}]` : p.ip}:${port[1]}`;
   return '';
 }
-let popTimer = null;
+let popTimer = null, popped = null;
 function popup(n) {
   const u = href(n); if (!u) return info(n);
-  open = null; $('info').hidden = true;
+  if (location.protocol === 'https:' && u.startsWith('http:')) return open_(u);  // browsers don't embed http in an https page
+  open = null; $('info').hidden = true; popped = n;
   const b = $('pop'); b.replaceChildren(); b.hidden = false; clearTimeout(popTimer);
   const h = el('header', '', b), t = el('h2', '', h); t.textContent = mask(n.name); el('i', '', t).textContent = mask(u).replace(/^https?:\/\//, '');
-  const d = el('button', '', h); d.textContent = T.details; d.onclick = () => info(n);
+  const d = el('button', '', h); d.textContent = T.details; d.onclick = () => { const cur = popped; closePop(); info(cur); };
   const a = el('a', 'b', h); link(a, u); a.title = T.tab;
   sv('svg', {viewBox:'0 0 24 24', 'aria-hidden':'true'}, a).innerHTML = '<path d="M14 4h6v6M20 4l-9 9M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/>'; el('span', '', a).textContent = T.tab;
   const x = el('button', '', h); x.textContent = '×'; x.setAttribute('aria-label', T.close); x.style.fontSize = '20px'; x.onclick = closePop;
-  const f = el('iframe', '', b); f.src = u; f.title = n.name; f.setAttribute('referrerpolicy', 'no-referrer');
+  const f = el('iframe', '', b); f.src = f.dataset.u = u; f.title = n.name; f.setAttribute('referrerpolicy', 'no-referrer');
   const foot = el('footer', '', b); foot.hidden = true; el('span', '', foot).textContent = T.noframe;
   const a2 = el('a', 'b', foot); link(a2, u); a2.textContent = T.tab;
   // A page that forbids embedding (X-Frame-Options, CSP) still fires "load" and can't be looked into, so
@@ -316,7 +322,11 @@ function popup(n) {
   popTimer = setTimeout(() => { foot.hidden = false; }, 3000);
   x.focus();
 }
-function closePop() { const b = $('pop'); if (b.hidden) return false; clearTimeout(popTimer); b.replaceChildren(); b.hidden = true; return true; }
+function closePop() { const b = $('pop'); if (b.hidden) return false; clearTimeout(popTimer); b.replaceChildren(); b.hidden = true; popped = null; return true; }
+function popCheck() {  // the map changed while a service is open
+  if (!popped) return; const cur = by[popped.id];
+  if (!cur || !running(cur) || href(cur) !== $('pop').querySelector('iframe').dataset.u) closePop(); else popped = cur;
+}
 function info(n) {
   open = n; const b = panel(mask(n.name)), dl = el('dl', '', b), s = stats[n.id];
   const row = (k, v) => { if (v) { el('dt', '', dl).textContent = k; el('dd', '', dl).textContent = v; } };
@@ -331,7 +341,8 @@ function info(n) {
   if (s?.uptime) row(T.up, s.uptime > 172800 ? Math.floor(s.uptime / 86400) + ' ' + T.d : Math.floor(s.uptime / 3600) + ' ' + T.h);
   if (/^https?:\/\//.test(n.url || '')) { const a = el('a', 'b', b); link(a, n.url); a.textContent = T.open; }
 }
-$('warn').onclick = () => { open = null; const ul = el('ul', '', panel(T.warn)); for (const w of warnings) el('li', '', ul).textContent = mask(w); };
+function warnList() { open = null; const ul = el('ul', '', panel(T.warn)); for (const w of warnings) el('li', '', ul).textContent = mask(w); }
+$('warn').onclick = warnList;
 
 /* ---- moving around --------------------------------------------------------------------------- */
 function view() {
@@ -381,7 +392,7 @@ const get = async f => { const r = await fetch(f, {cache: 'no-store'}); if (!r.o
 async function load() {
   try {
     const t = await (await get('graph.json')).text(); if ($('msg').textContent) $('msg').textContent = '';
-    if (t !== sig) { data = JSON.parse(t); sig = t; redraw(); }
+    if (t !== sig) { data = JSON.parse(t); sig = t; redraw(); popCheck(); }
   } catch { sig = ''; if (data) { $('sum').textContent = T.off; } else $('msg').textContent = T.off; }
   try { warnings = (await (await get('status.json')).json()).warnings || []; } catch { return; }
   $('warn').hidden = !warnings.length; $('warn').textContent = `${warnings.length} ${T.warn}`;

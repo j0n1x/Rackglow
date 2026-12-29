@@ -6,6 +6,7 @@ from unittest import mock
 
 import copy
 from homelab_map import runner, stats
+from homelab_map.collect import apply_overrides
 from homelab_map.config import DEFAULTS
 from homelab_map.model import Graph, Node
 from homelab_map.outputs import web
@@ -40,6 +41,15 @@ class LiveMap(unittest.TestCase):
             page = (Path(d) / "index.html").read_text("utf8")
             self.assertIn("graph.json", page)
             self.assertNotIn("classic", page)
+
+
+class ServiceAddress(unittest.TestCase):
+    def test_url_override_works_with_the_old_and_the_new_name(self):
+        g = Graph()
+        for i in "ab":
+            g.add(Node(i, f"old-{i}", "lxc", parent="internet"))
+        apply_overrides(g, {"rename": {"old-a": "A", "old-b": "B"}, "url": {"old-a": "http://a", "B": "http://b"}})
+        self.assertEqual((g.nodes["a"].url, g.nodes["b"].url, g.warnings), ("http://a", "http://b", []))
 
 
 class LiveNumbers(unittest.TestCase):
