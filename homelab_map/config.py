@@ -55,7 +55,7 @@ DEFAULTS = {
         },
     },
     "devices": [],
-    "overrides": {"rename": {}, "hide": [], "parent": {}, "kind": {}},
+    "overrides": {"rename": {}, "hide": [], "parent": {}, "kind": {}, "url": {}},
     "containers": {
         "groups": {},                    # "Group title": [container names]
         "names": {},                     # container name -> display name

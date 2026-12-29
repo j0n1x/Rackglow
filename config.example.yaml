@@ -100,6 +100,9 @@ sources:
 #     Plex: Proxmox
 #   kind:
 #     "Home Assistant": vm
+#   url:                       # what opens in the pop-up when you click the box on the live map
+#     n8n: http://100.64.0.5:5678        # e.g. the Tailscale address; containers with a port get http://<host>:<port> anyway
+#     Proxmox: https://192.168.1.10:8006
 
 containers:
   # Groups (lanes) for containers, by container name. Anything unlisted is placed by best guess from
