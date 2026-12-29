@@ -168,7 +168,7 @@ def run_forever(cfg):
         web.start(os.path.join(data_dir, "output"), int(cfg["outputs"]["web"]["port"]))
         log(f"web viewer on port {cfg['outputs']['web']['port']}")
     stats = None
-    if cfg["outputs"]["web"]["enabled"] and (cfg["sources"]["proxmox"]["enabled"] or cfg["sources"]["gpu"]):
+    if cfg["outputs"]["web"]["enabled"] and (cfg["sources"]["proxmox"]["enabled"] or cfg["sources"]["gpu"] or cfg["sources"]["training"]):
         from .stats import Stats
         stats = Stats(cfg, lambda data: _write(os.path.join(data_dir, "output"), "stats.json", data), log)
         stats.start()

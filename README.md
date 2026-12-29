@@ -62,6 +62,12 @@ from your own network, and add it under `docker.hosts`.
 `python3 gpu_stats.py <its address> 9101` and add the address under `sources.gpu`. It has no login either,
 so bind it to a private address.
 
+**Training progress:** training a model with [nanoGPT](https://github.com/karpathy/nanoGPT)? Send what
+`train.py` prints to a file, copy `extras/train_stats.py` next to it, start it with
+`python3 train_stats.py train.log <its address> 9102` and add the address under `sources.training`. The
+machine then shows how far the run is, the loss and when it will be done. It only reads the log, and it
+has no login either.
+
 ## Keep it private
 
 The page has no login and shows names and IP addresses. Keep it on your home network or behind a VPN.
