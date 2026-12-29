@@ -47,6 +47,11 @@ sources:
   #   - ip: 192.168.1.30             # the machine it's drawn on
   #     url: http://192.168.1.30:9101
 
+  # A nanoGPT training run: progress and loss on the live map. Run extras/train_stats.py on that machine.
+  # training:
+  #   - ip: 192.168.1.30             # the machine it's drawn on
+  #     url: http://192.168.1.30:9102
+
   # Docker hosts. "ip" ties the host to a device found above (or it's added on its own).
   # docker-proxy is the read-only socket proxy from docker-compose.yml, for this machine.
   # For another host, run tecnativa/docker-socket-proxy there and point at it.
