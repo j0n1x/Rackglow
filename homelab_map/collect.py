@@ -2,6 +2,7 @@
 import json
 import os
 
+from . import checks
 from .model import Graph, Node, KINDS, norm_mac
 from .sources import caddy, docker, proxmox, unifi
 
@@ -21,15 +22,28 @@ def collect(cfg):
         os.makedirs(os.path.dirname(cache_file), exist_ok=True)
         with open(cache_file, "w", encoding="utf8") as f:
             json.dump(describe_cache, f, indent=1)
+        drop_known_services(graph)
     apply_overrides(graph, cfg["overrides"])
     if src["caddy"]["enabled"]:
         caddy.apply(graph, src["caddy"], data_dir)
     graph.repair()
+    checks.apply(graph)
     return graph
+
+
+def drop_known_services(graph):
+    """Docker has the final say: a service from config.yaml that it reports too is drawn once."""
+    for svc in [n for n in graph.nodes.values() if n.id.startswith("svc:")]:
+        for c in graph.children(svc.parent):
+            if c.source == "docker" and svc.name.lower() in (c.name.lower(), c.extra["container"].lower()):
+                c.url = c.url or svc.url
+                graph.remove(svc.id)
+                break
 
 
 def add_devices(graph, devices):
     """Devices from config.yaml: added, or merged into one a source already found (same MAC/IP/name)."""
+    services = []
     for d in devices:
         if not d.get("name"):
             graph.warn(f"WARNING: a device in config.yaml has no name: {d}")
@@ -48,7 +62,10 @@ def add_devices(graph, devices):
             node.kind = d["kind"] if d["kind"] in KINDS else "physical"
         if d.get("lane"):
             node.lane_kind = d.get("lane_kind", "network")
+        if d.get("check"):
+            node.extra["check"] = str(d["check"])
         node.extra["wanted_parent"] = d.get("parent", "")
+        services.append((node, d.get("services") or []))
     for n in list(graph.nodes.values()):  # parents last, so a device can hang off one defined after it
         ref = n.extra.pop("wanted_parent", None)
         if ref:
@@ -57,6 +74,28 @@ def add_devices(graph, devices):
                 n.parent = parent.id
             else:
                 graph.warn(f"WARNING: {n.name}: parent '{ref}' in config.yaml matches no device")
+    for node, listed in services:  # after every device, so a device is never mistaken for a service
+        add_services(graph, node, listed)
+
+
+def add_services(graph, device, services):
+    """What runs on a device whose Docker can't be read: drawn like its containers."""
+    for s in services:
+        if not isinstance(s, dict) or not s.get("name"):
+            graph.warn(f"WARNING: {device.name}: a service in config.yaml has no name: {s}")
+            continue
+        name, group, check = str(s["name"]), str(s.get("group") or "Services"), str(s.get("check") or "")
+        port = s.get("port") or check.rpartition(":")[2]
+        node_id = f"svc:{device.id}:{name}"
+        while node_id in graph.nodes:  # two with the same name
+            node_id += "+"
+        graph.add(Node(node_id, name, "container", parent=device.id,
+                       port=f":{port}" if port else "no web UI", url=str(s.get("url") or ""),
+                       lane=group, lane_kind="group", source="manual",
+                       extra={"container": name, "image": "", "private_ports": [],
+                              "ports": [int(port)] if str(port).isdecimal() else [],
+                              "labels": {"homelab-map.group": group}, "project": "", "check": check}))
+        device.docker_host = True
 
 
 def apply_overrides(graph, ov):

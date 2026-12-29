@@ -31,7 +31,7 @@ button:focus-visible,.b:focus-visible{outline:2px solid var(--flow);outline-offs
 @keyframes p{from{transform:scale(1);opacity:.55}60%,to{transform:scale(3);opacity:0}}
 .off{background:var(--card);border-style:dashed;box-shadow:none}.off .i{color:var(--dim);background:var(--edge)}.off b{color:var(--dim)}.off .t i{color:var(--stop)}.off .s{background:var(--stop)}.off .s::after{display:none}
 .m{position:absolute;left:12px;right:12px;bottom:10px;display:grid;grid-template-columns:auto 1fr auto;gap:3px 8px;align-items:center;font-size:11px;color:var(--dim);font-variant-numeric:tabular-nums}
-.m u{height:5px;border-radius:3px;background:var(--edge);overflow:hidden}.m u::after{content:"";display:block;height:100%;width:var(--v,0%);background:var(--l,var(--run));border-radius:3px;transition:width .8s}
+.m .tn{grid-column:1/-1;text-align:right}.m [hidden]{display:none}.m u{height:5px;border-radius:3px;background:var(--edge);overflow:hidden}.m u::after{content:"";display:block;height:100%;width:var(--v,0%);background:var(--l,var(--run));border-radius:3px;transition:width .8s}
 .hot{color:var(--stop);font-weight:700}.warm{color:var(--warn);font-weight:600}
 .sm{width:168px;height:46px;border-radius:11px;box-shadow:none}.sm .i{left:7px;top:7px;width:30px;height:30px;border-radius:8px}.sm .t{left:45px;right:19px;top:5px}.sm .s{right:9px;top:18px;width:7px;height:7px}
 .p{position:absolute;border:1px solid var(--edge);background:var(--panel);border-radius:18px;pointer-events:none}
@@ -51,8 +51,8 @@ button:focus-visible,.b:focus-visible{outline:2px solid var(--flow);outline-offs
 <script>
 const DE = navigator.language.startsWith('de');
 const T = DE
-  ? {fit:'Einpassen', tidy:'Aufräumen', theme:'Hell/Dunkel', run:'laufen', stop:'gestoppt', load:'Karte wird geladen …', off:'Keine Verbindung zum Server', open:'Öffnen', state:'Status', on:'läuft', type:'Art', in:'Hängt an', group:'Gruppe', pub:'Öffentlich', yes:'ja', close:'Schließen', net:'Datenverkehr', up:'Läuft seit', d:'Tagen', h:'Std.', load2:'Auslastung', warn:'Hinweise'}
-  : {fit:'Fit', tidy:'Tidy up', theme:'Light/Dark', run:'running', stop:'stopped', load:'Loading map …', off:'Cannot reach the server', open:'Open', state:'State', on:'running', type:'Type', in:'Connected to', group:'Group', pub:'Public', yes:'yes', close:'Close', net:'Traffic', up:'Up for', d:'days', h:'h', load2:'load', warn:'Warnings'};
+  ? {fit:'Einpassen', tidy:'Aufräumen', theme:'Hell/Dunkel', run:'laufen', stop:'gestoppt', gone:'nicht erreichbar', out:'ausgefallen', load:'Karte wird geladen …', off:'Keine Verbindung zum Server', open:'Öffnen', state:'Status', on:'läuft', type:'Art', in:'Hängt an', group:'Gruppe', pub:'Öffentlich', yes:'ja', close:'Schließen', net:'Datenverkehr', up:'Läuft seit', d:'Tagen', h:'Std.', load2:'Auslastung', warn:'Hinweise', train:'Training', done:'fertig', step:'Schritt', of:'von', left:'Fertig etwa', eta:'fertig ca.', val:'Loss im Test'}
+  : {fit:'Fit', tidy:'Tidy up', theme:'Light/Dark', run:'running', stop:'stopped', gone:'not reachable', out:'down', load:'Loading map …', off:'Cannot reach the server', open:'Open', state:'State', on:'running', type:'Type', in:'Connected to', group:'Group', pub:'Public', yes:'yes', close:'Close', net:'Traffic', up:'Up for', d:'days', h:'h', load2:'load', warn:'Warnings', train:'Training', done:'done', step:'Step', of:'of', left:'Done at about', eta:'done about', val:'Validation loss'};
 const ICON = {
   internet:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
   gateway:'<rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 16.5h.01M11 16.5h.01M12 9V6M8.5 8a5 5 0 0 1 7 0"/>',
@@ -88,8 +88,8 @@ const hue = c => HUE[c][theme === 'light' ? 1 : 0];
 function paint() { document.documentElement.dataset.theme = theme; for (const id in cards) cards[id].style.setProperty('--c', hue(cards[id].hue)); }
 
 /* ---- layout ---------------------------------------------------------------------------------- */
-const running = n => n.state === 'running', inPanel = n => n.kind === 'container' || !!n.lane;
-const high = id => auto[id]?.sm ? CH : stats[id] ? (stats[id].maxmem ? 94 : 58) + (stats[id].gpu ? 18 : 0) : 58;
+const running = n => n.state === 'running', down = n => n.state === 'offline' ? T.gone : T.stop, inPanel = n => n.kind === 'container' || !!n.lane;
+const high = id => auto[id]?.sm ? CH : stats[id] ? (stats[id].maxmem ? 94 : 58) + (stats[id].gpu ? 18 : 0) + (stats[id].train ? 34 : 0) : 58;
 
 /* Places every machine. `rows`: how many end devices are stacked per column; `pcols`: columns of groups
    in a container panel. Phones get an indented outline instead of a wide tree. */
@@ -194,7 +194,7 @@ function draw() {
     if (n.kind === 'container') icon.textContent = [...n.name][0]?.toUpperCase() || ''; else sv('svg', {viewBox:'0 0 24 24'}, icon).innerHTML = ICON[n.kind] || ICON.physical;
     icon.setAttribute('aria-hidden', 'true');
     const t = el('span', 't', e); el('b', '', t).textContent = n.name;
-    el('i', '', t).textContent = running(n) ? (n.kind === 'container' ? n.port : n.ip) || '' : T.stop;
+    el('i', '', t).textContent = running(n) ? (n.kind === 'container' ? n.port : n.ip) || '' : down(n);
     el('span', 's', e);
     if (!a.sm) { e.style.height = high(n.id) + 'px'; if (stats[n.id]) bars[n.id] = el('span', 'm', e); }
     place(n.id); grab(e, n);
@@ -204,7 +204,8 @@ function draw() {
   paint();
   const real = data.nodes.filter(n => n.id !== 'internet'), up = real.filter(running).length, sum = $('sum'); sum.replaceChildren();
   el('span', '', sum).textContent = `${up} ${T.run}`;
-  if (real.length > up) el('span', 'down', sum).textContent = `${real.length - up} ${T.stop}`;
+  const out = real.filter(n => !running(n)), gone = out.filter(n => n.state === 'offline').length;
+  if (out.length) el('span', 'down', sum).textContent = `${out.length} ${gone === out.length ? T.gone : gone ? T.out : T.stop}`;
   $('title').textContent = document.title = data.title; $('msg').textContent = '';
 }
 function place(id) { const p = at(id); cards[id].style.left = p.x + 'px'; cards[id].style.top = p.y + 'px'; }
@@ -248,16 +249,21 @@ function light(id) {  // show the way from a machine to the internet
 /* ---- live numbers ---------------------------------------------------------------------------- */
 const num = (v, n = 1) => v.toLocaleString(undefined, {maximumFractionDigits: n}), gb = b => num(b / 2 ** 30);
 const rate = r => r >= 1e6 ? num(r / 1e6) + ' MB/s' : Math.round(r / 1e3) + ' kB/s', level = (v, warm, hot) => v >= hot ? 'hot' : v >= warm ? 'warm' : '';
+const clock = s => new Date(Date.now() + s * 1000).toLocaleTimeString(undefined, {hour:'2-digit', minute:'2-digit'});
+const pct = t => t.max_iters ? Math.min(100, 100 * t.iter / t.max_iters) : null;
 function meters() {
   for (const id in bars) {
     const s = stats[id], b = bars[id]; if (!s) { b.replaceChildren(); continue; }
     const rows = [];
     if (s.maxmem) { const m = 100 * s.mem / s.maxmem; rows.push(['CPU', s.cpu, Math.round(s.cpu) + ' %', level(s.cpu, 75, 92)], ['RAM', m, gb(s.mem) + ' GB', level(m, 85, 95)]); }
     if (s.gpu) rows.push(['GPU', s.gpu.util || 0, Math.round(s.gpu.temp) + ' °C', level(s.gpu.temp, 75, 85)]);
+    if (s.train) { const t = s.train, done = t.state === 'done', p = done ? 100 : pct(t);
+      rows.push([T.train, p || 0, done ? T.done : p === null ? '' : Math.floor(p) + ' %', ''],
+                [(p === null ? T.step + ' ' + num(t.iter, 0) + ' · ' : '') + 'loss ' + num(t.loss, 2) + (t.eta !== undefined ? ' · ' + T.eta + ' ' + clock(t.eta) : ''), null, '', '']); }
     if (b.children.length !== rows.length * 3) { b.replaceChildren(); rows.forEach(() => { el('span', '', b); el('u', '', b); el('span', '', b); }); }
     rows.forEach(([k, p, v, c], i) => {
       const [name, bar, val] = [0, 1, 2].map(j => b.children[i * 3 + j]);
-      name.textContent = k; val.textContent = v; val.className = c;
+      name.textContent = k; val.textContent = v; val.className = c; name.className = p === null ? 'tn' : ''; bar.hidden = val.hidden = p === null;
       bar.style.setProperty('--v', Math.min(100, p) + '%'); bar.style.setProperty('--l', c === 'hot' ? 'var(--stop)' : c === 'warm' ? 'var(--warn)' : 'var(--run)');
     });
   }
@@ -275,9 +281,13 @@ function panel(title) {
 function info(n) {
   open = n; const b = panel(n.name), dl = el('dl', '', b), s = stats[n.id];
   const row = (k, v) => { if (v) { el('dt', '', dl).textContent = k; el('dd', '', dl).textContent = v; } };
-  row(T.state, running(n) ? T.on : T.stop); row(T.type, n.kind); row('IP', n.ip); row('Port', n.port); row(T.in, by[n.parent]?.name); row(T.group, n.lane); row(T.pub, n.public && T.yes);
+  row(T.state, running(n) ? T.on : down(n)); row(T.type, n.kind); row('IP', n.ip); row('Port', n.port); row(T.in, by[n.parent]?.name); row(T.group, n.lane); row(T.pub, n.public && T.yes);
   if (s?.maxmem) { row('CPU', num(s.cpu) + ' %'); row('RAM', gb(s.mem) + ' / ' + gb(s.maxmem) + ' GB'); }
   if (s?.gpu) row('GPU', Math.round(s.gpu.temp) + ' °C, ' + Math.round(s.gpu.util || 0) + ' % ' + T.load2);
+  if (s?.train) { const t = s.train;
+    row(T.train, (t.state === 'done' ? T.done : T.on) + (t.max_iters ? ', ' + T.step + ' ' + num(t.iter, 0) + ' ' + T.of + ' ' + num(t.max_iters, 0) : ', ' + T.step + ' ' + num(t.iter, 0)));
+    row('Loss', num(t.loss, 3)); row(T.val, t.val_loss !== undefined && num(t.val_loss, 3));
+    row(T.left, t.eta !== undefined && clock(t.eta)); }
   if (s?.net !== undefined) row(T.net, rate(s.net));
   if (s?.uptime) row(T.up, s.uptime > 172800 ? Math.floor(s.uptime / 86400) + ' ' + T.d : Math.floor(s.uptime / 3600) + ' ' + T.h);
   if (/^https?:\/\//.test(n.url || '')) { const a = el('a', 'b', b); a.href = n.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = T.open; }
@@ -338,7 +348,7 @@ async function load() {
 }
 async function live() {
   try {
-    const shape = () => Object.keys(stats).sort().map(k => k + !!stats[k].gpu + !!stats[k].maxmem).join(), had = shape();
+    const shape = () => Object.keys(stats).sort().map(k => k + !!stats[k].gpu + !!stats[k].maxmem + !!stats[k].train).join(), had = shape();
     stats = await (await get('stats.json')).json(); if (!data) return;
     if (shape() !== had) redraw(); else meters();
     if (open && !$('info').hidden) info(open);

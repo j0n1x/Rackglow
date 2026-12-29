@@ -40,6 +40,7 @@ DEFAULTS = {
             "include_stopped": True,
         },
         "gpu": [],                       # [{ip or name, url}]: see extras/gpu_stats.py
+        "training": [],                  # [{ip or name, url}]: see extras/train_stats.py
         "docker": {
             "hosts": [],                 # [{name?, ip, endpoint}]
         },

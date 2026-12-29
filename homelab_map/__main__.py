@@ -29,7 +29,7 @@ def print_tree(graph):
         if node.kind == "container":
             bits.append(node.port)
         if node.state != "running":
-            bits.append("STOPPED")
+            bits.append(node.state.upper())
         if node.public:
             bits.append("public")
         if node.lane:

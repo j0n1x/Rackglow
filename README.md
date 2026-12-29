@@ -12,6 +12,8 @@ running and how busy it is, and highlights what has stopped.
 ## What it does
 
 - **Finds everything itself.** Devices, VMs, LXCs and containers through Proxmox, Docker, UniFi and Caddy, all read-only
+- **Takes in the rest.** Add a rented server or an old laptop in `config.yaml`; with a `check` address the live
+  map turns it red when it stops answering
 - **Shows live load.** CPU, memory and traffic of Proxmox machines every 10 seconds, plus NVIDIA temperatures if you want them
 - **Makes problems visible.** Stopped machines turn red with a dashed line, high load turns yellow, then red
 - **Arranges itself for your screen.** A tree on a computer, an indented list on a phone. Drag machines where you want them; your browser remembers
@@ -59,6 +61,12 @@ from your own network, and add it under `docker.hosts`.
 **GPU temperature:** copy `extras/gpu_stats.py` to the machine with the NVIDIA card, start it with
 `python3 gpu_stats.py <its address> 9101` and add the address under `sources.gpu`. It has no login either,
 so bind it to a private address.
+
+**Training progress:** training a model with [nanoGPT](https://github.com/karpathy/nanoGPT)? Send what
+`train.py` prints to a file, copy `extras/train_stats.py` next to it, start it with
+`python3 train_stats.py train.log <its address> 9102` and add the address under `sources.training`. The
+machine then shows how far the run is, the loss and when it will be done. It only reads the log, and it
+has no login either.
 
 ## Keep it private
 
