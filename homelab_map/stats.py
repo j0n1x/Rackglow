@@ -7,6 +7,7 @@ once per `interval`; these numbers never trigger a redraw. A source that's down 
 import json
 import threading
 import time
+from urllib.parse import urlsplit
 
 from .sources import opener, request_json
 
@@ -87,7 +88,7 @@ class Stats:
         for node_id, url in self.gpus:
             self._try(f"GPU at {url}", lambda: self.gpu(out, node_id, url))
         for node_id, url in self.trainings:
-            self._try(f"Training at {url}", lambda: self.training(out, node_id, url))
+            self._try(f"Training at {urlsplit(url).hostname}", lambda: self.training(out, node_id, url))
         self.write(json.dumps(out).encode())
 
     def start(self):
