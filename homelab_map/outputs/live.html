@@ -41,18 +41,24 @@ button:focus-visible,.b:focus-visible{outline:2px solid var(--flow);outline-offs
 #info h2{font-size:18px;margin:0 40px 10px 0;overflow-wrap:anywhere}#info dl{display:grid;grid-template-columns:auto 1fr;gap:5px 16px}#info dt{color:var(--dim)}#info dd{margin:0;overflow-wrap:anywhere}#info li{margin-bottom:6px;overflow-wrap:anywhere}#info ul{padding-left:18px}
 #info .b{margin-top:14px;background:var(--flow);color:var(--bg);font-weight:700}#x{position:absolute;right:8px;top:8px;font-size:20px}
 #msg{position:fixed;inset:0;display:grid;place-items:center;color:var(--dim);pointer-events:none}
+#pop{position:fixed;z-index:7;inset:max(12px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom));display:flex;flex-direction:column;background:var(--glass);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid var(--edge);border-radius:18px;box-shadow:0 14px 40px var(--shade);overflow:hidden}
+#pop header{display:flex;align-items:center;gap:8px;min-height:48px;padding:4px 4px 4px 16px;border-bottom:1px solid var(--edge)}#pop h2{flex:1;min-width:0;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#pop h2 i{font-style:normal;font-weight:400;color:var(--dim);margin-left:8px;font-size:13px}
+#pop header button:hover,#pop header .b:hover{background:var(--edge)}#pop header svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#pop iframe{flex:1;width:100%;border:0;background:#fff}:root:not([data-theme=light]) #pop iframe{background:var(--card)}
+#pop footer{display:flex;align-items:center;gap:10px;padding:8px 10px 8px 16px;border-top:1px solid var(--edge);color:var(--dim);font-size:13px}#pop footer .b{margin-left:auto;background:var(--flow);color:var(--bg);font-weight:700;min-height:34px}
+@media(max-width:640px){#pop{inset:0;border-radius:0;border:0}#pop header .b span{display:none}}
 @media(max-width:640px){#head{flex:1;justify-content:space-between}#head{gap:10px;padding:0 13px}#sum{gap:9px;font-size:13px}#btns{width:100%}#btns>*{flex:1;justify-content:center;padding:0 6px;font-size:13px}}
 @media(prefers-reduced-motion:reduce){.s::after{animation:none}.m u::after{transition:none}}
 </style></head><body>
 <div id="view"><div id="stage"></div></div>
 <div id="bar"><div id="head"><h1 id="title">Homelab</h1><span id="sum" aria-live="polite"></span></div>
 <div id="btns"><button id="warn" hidden></button><button id="fit"></button><button id="tidy"></button><button id="theme"></button></div></div>
-<div id="info" hidden></div><div id="msg"></div>
+<div id="info" hidden></div><div id="pop" hidden></div><div id="msg"></div>
 <script>
 const DE = navigator.language.startsWith('de');
 const T = DE
-  ? {fit:'Einpassen', tidy:'Aufräumen', theme:'Hell/Dunkel', run:'laufen', stop:'gestoppt', load:'Karte wird geladen …', off:'Keine Verbindung zum Server', open:'Öffnen', state:'Status', on:'läuft', type:'Art', in:'Hängt an', group:'Gruppe', pub:'Öffentlich', yes:'ja', close:'Schließen', net:'Datenverkehr', up:'Läuft seit', d:'Tagen', h:'Std.', load2:'Auslastung', warn:'Hinweise'}
-  : {fit:'Fit', tidy:'Tidy up', theme:'Light/Dark', run:'running', stop:'stopped', load:'Loading map …', off:'Cannot reach the server', open:'Open', state:'State', on:'running', type:'Type', in:'Connected to', group:'Group', pub:'Public', yes:'yes', close:'Close', net:'Traffic', up:'Up for', d:'days', h:'h', load2:'load', warn:'Warnings'};
+  ? {fit:'Einpassen', tidy:'Aufräumen', theme:'Hell/Dunkel', run:'laufen', stop:'gestoppt', load:'Karte wird geladen …', off:'Keine Verbindung zum Server', open:'Öffnen', state:'Status', on:'läuft', type:'Art', in:'Hängt an', group:'Gruppe', pub:'Öffentlich', yes:'ja', close:'Schließen', net:'Datenverkehr', up:'Läuft seit', d:'Tagen', h:'Std.', load2:'Auslastung', warn:'Hinweise', tab:'In neuem Tab öffnen', details:'Details', noframe:'Bleibt das Fenster leer? Dieser Dienst lässt sich nicht einbetten.'}
+  : {fit:'Fit', tidy:'Tidy up', theme:'Light/Dark', run:'running', stop:'stopped', load:'Loading map …', off:'Cannot reach the server', open:'Open', state:'State', on:'running', type:'Type', in:'Connected to', group:'Group', pub:'Public', yes:'yes', close:'Close', net:'Traffic', up:'Up for', d:'days', h:'h', load2:'load', warn:'Warnings', tab:'Open in new tab', details:'Details', noframe:'Still blank? This service does not allow embedding.'};
 const ICON = {
   internet:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
   gateway:'<rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 16.5h.01M11 16.5h.01M12 9V6M8.5 8a5 5 0 0 1 7 0"/>',
@@ -272,6 +278,33 @@ function panel(title) {
   const x = el('button', '', b); x.id = 'x'; x.textContent = '×'; x.setAttribute('aria-label', T.close); x.onclick = () => b.hidden = true; if (back) x.focus();
   el('h2', '', b).textContent = title; return b;
 }
+/* ---- using a service right here ------------------------------------------------------------- */
+function href(n) {  // the address a box opens: its own URL, or http://<docker host>:<port> for a container
+  if (/^https?:\/\//.test(n.url || '')) return n.url;
+  const port = (n.port || '').match(/^:(\d+)$/);
+  if (!port) return '';
+  for (let p = by[n.parent]; p; p = by[p.parent]) if (p.ip) return `http://${p.ip}:${port[1]}`;
+  return '';
+}
+let popTimer = null;
+function popup(n) {
+  const u = href(n); if (!u) return info(n);
+  open = null; $('info').hidden = true;
+  const b = $('pop'); b.replaceChildren(); b.hidden = false; clearTimeout(popTimer);
+  const h = el('header', '', b), t = el('h2', '', h); t.textContent = n.name; el('i', '', t).textContent = u.replace(/^https?:\/\//, '');
+  const d = el('button', '', h); d.textContent = T.details; d.onclick = () => info(n);
+  const a = el('a', 'b', h); a.href = u; a.target = '_blank'; a.rel = 'noopener'; a.title = T.tab;
+  sv('svg', {viewBox:'0 0 24 24', 'aria-hidden':'true'}, a).innerHTML = '<path d="M14 4h6v6M20 4l-9 9M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/>'; el('span', '', a).textContent = T.tab;
+  const x = el('button', '', h); x.textContent = '×'; x.setAttribute('aria-label', T.close); x.style.fontSize = '20px'; x.onclick = closePop;
+  const f = el('iframe', '', b); f.src = u; f.title = n.name; f.setAttribute('referrerpolicy', 'no-referrer');
+  const foot = el('footer', '', b); foot.hidden = true; el('span', '', foot).textContent = T.noframe;
+  const a2 = el('a', 'b', foot); a2.href = u; a2.target = '_blank'; a2.rel = 'noopener'; a2.textContent = T.tab;
+  // A page that forbids embedding (X-Frame-Options, CSP) still fires "load" and can't be looked into, so
+  // after 3 s the hint appears below the frame; it's harmless when the page did load.
+  popTimer = setTimeout(() => { foot.hidden = false; }, 3000);
+  x.focus();
+}
+function closePop() { const b = $('pop'); if (b.hidden) return false; clearTimeout(popTimer); b.replaceChildren(); b.hidden = true; return true; }
 function info(n) {
   open = n; const b = panel(n.name), dl = el('dl', '', b), s = stats[n.id];
   const row = (k, v) => { if (v) { el('dt', '', dl).textContent = k; el('dd', '', dl).textContent = v; } };
@@ -305,7 +338,7 @@ function grab(e, n) {
     s.d = true; moved[n.id] = [s.o[0] + dx / cam.k, s.o[1] + dy / cam.k]; place(n.id); for (const w of wires) if (w.a === n.id || w.b === n.id) route(w);
   };
   e.onpointerup = () => { if (s?.m) { if (s.d) mem.set(slot(), moved); skip = true; setTimeout(() => skip = false); } s = null; };
-  e.onpointercancel = () => s = null; e.onclick = () => skip || info(n);
+  e.onpointercancel = () => s = null; e.onclick = () => skip || (running(n) ? popup(n) : info(n));
 }
 const pts = new Map(), V = $('view'); let last = null;
 V.onpointerdown = e => { V.setPointerCapture(e.pointerId); pts.set(e.pointerId, e); last = null; V.classList.add('pan'); touched = true; };
@@ -324,7 +357,7 @@ $('theme').onclick = () => { theme = theme === 'dark' ? 'light' : 'dark'; mem.se
 $('fit').onclick = () => { if (!data) return; touched = false; redraw(); };
 $('tidy').onclick = () => { if (!data) return; mem.set(slot(), {}); touched = false; redraw(); };
 addEventListener('resize', () => { if (data && !touched) redraw(); });
-addEventListener('keydown', e => { if (e.key === 'Escape') $('info').hidden = true; });
+addEventListener('keydown', e => { if (e.key === 'Escape') closePop() || ($('info').hidden = true); });
 
 /* ---- data ------------------------------------------------------------------------------------ */
 const get = async f => { const r = await fetch(f, {cache: 'no-store'}); if (!r.ok) throw Error(f); return r; };

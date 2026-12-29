@@ -77,6 +77,12 @@ def apply_overrides(graph, ov):
             node.lane, node.lane_kind = ("", "") if node.lane_kind == "network" else (node.lane, node.lane_kind)
         else:
             graph.warn(f"WARNING: overrides.parent: '{ref}' or '{parent_ref}' matches no device")
+    for ref, url in (ov.get("url") or {}).items():  # what opens when you click the machine on the live map
+        node = graph.find(ref)
+        if node:
+            node.url = str(url)
+        else:
+            graph.warn(f"WARNING: overrides.url: '{ref}' matches no device")
     for ref in ov.get("hide") or []:
         node = graph.find(ref)
         if node:

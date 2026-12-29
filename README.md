@@ -15,7 +15,7 @@ running and how busy it is, and highlights what has stopped.
 - **Shows live load.** CPU, memory and traffic of Proxmox machines every 10 seconds, plus NVIDIA temperatures if you want them
 - **Makes problems visible.** Stopped machines turn red with a dashed line, high load turns yellow, then red
 - **Arranges itself for your screen.** A tree on a computer, an indented list on a phone. Drag machines where you want them; your browser remembers
-- **Traces the way.** Point at a machine to light up its connection back to the internet; click it for details
+- **Traces the way.** Point at a machine to light up its connection back to the internet; click a running one to use it right there in a pop-up (or see its details)
 - Dark and light, English and German, and it respects "reduce motion"
 
 | Light | Phone |
