@@ -17,6 +17,7 @@ running and how busy it is, and highlights what has stopped.
 - **Arranges itself for your screen.** A tree on a computer, an indented list on a phone. Drag machines where you want them; your browser remembers
 - **Traces the way.** Point at a machine to light up its connection back to the internet; click a running one to use it right there in a pop-up (or see its details)
 - Dark and light, English and German, and it respects "reduce motion"
+- **Demo mode** (button at the top): addresses, subnets and ports become placeholders, for screenshots and videos
 
 | Light | Phone |
 | --- | --- |

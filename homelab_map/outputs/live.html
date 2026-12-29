@@ -14,7 +14,7 @@ button:focus-visible,.b:focus-visible{outline:2px solid var(--flow);outline-offs
 #bar>div{pointer-events:auto;display:flex;align-items:center;min-height:48px;background:var(--glass);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--edge);border-radius:14px;box-shadow:0 6px 20px var(--shade)}
 #head{gap:14px;padding:0 16px}h1{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#head{min-width:0}#sum{display:flex;gap:12px;color:var(--dim)}#sum span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 #sum span::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--run)}#sum .down{color:var(--stop)}#sum .down::before{background:var(--stop)}
-#btns{padding:3px}#btns button:hover{background:var(--edge)}#btns svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}#warn{color:var(--warn)}
+#btns{padding:3px}#btns button:hover{background:var(--edge)}#demo[aria-pressed=true]{background:var(--flow);color:var(--bg);font-weight:700}#btns svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}#warn{color:var(--warn)}
 
 #view{position:fixed;inset:0;touch-action:none;cursor:grab;background-image:radial-gradient(var(--grid) 1.2px,transparent 1.3px)}#view.pan{cursor:grabbing}
 #stage{position:absolute;left:0;top:0;transform-origin:0 0}#wires{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
@@ -52,13 +52,13 @@ button:focus-visible,.b:focus-visible{outline:2px solid var(--flow);outline-offs
 </style></head><body>
 <div id="view"><div id="stage"></div></div>
 <div id="bar"><div id="head"><h1 id="title">Homelab</h1><span id="sum" aria-live="polite"></span></div>
-<div id="btns"><button id="warn" hidden></button><button id="fit"></button><button id="tidy"></button><button id="theme"></button></div></div>
+<div id="btns"><button id="warn" hidden></button><button id="fit"></button><button id="tidy"></button><button id="theme"></button><button id="demo" aria-pressed="false"></button></div></div>
 <div id="info" hidden></div><div id="pop" hidden></div><div id="msg"></div>
 <script>
 const DE = navigator.language.startsWith('de');
 const T = DE
-  ? {fit:'Einpassen', tidy:'Aufräumen', theme:'Hell/Dunkel', run:'laufen', stop:'gestoppt', load:'Karte wird geladen …', off:'Keine Verbindung zum Server', open:'Öffnen', state:'Status', on:'läuft', type:'Art', in:'Hängt an', group:'Gruppe', pub:'Öffentlich', yes:'ja', close:'Schließen', net:'Datenverkehr', up:'Läuft seit', d:'Tagen', h:'Std.', load2:'Auslastung', warn:'Hinweise', tab:'In neuem Tab öffnen', details:'Details', noframe:'Bleibt das Fenster leer? Dieser Dienst lässt sich nicht einbetten.'}
-  : {fit:'Fit', tidy:'Tidy up', theme:'Light/Dark', run:'running', stop:'stopped', load:'Loading map …', off:'Cannot reach the server', open:'Open', state:'State', on:'running', type:'Type', in:'Connected to', group:'Group', pub:'Public', yes:'yes', close:'Close', net:'Traffic', up:'Up for', d:'days', h:'h', load2:'load', warn:'Warnings', tab:'Open in new tab', details:'Details', noframe:'Still blank? This service does not allow embedding.'};
+  ? {fit:'Einpassen', tidy:'Aufräumen', theme:'Hell/Dunkel', run:'laufen', stop:'gestoppt', load:'Karte wird geladen …', off:'Keine Verbindung zum Server', open:'Öffnen', state:'Status', on:'läuft', type:'Art', in:'Hängt an', group:'Gruppe', pub:'Öffentlich', yes:'ja', close:'Schließen', net:'Datenverkehr', up:'Läuft seit', d:'Tagen', h:'Std.', load2:'Auslastung', warn:'Hinweise', tab:'In neuem Tab öffnen', details:'Details', demo:'Demo', demoOn:'Demo-Modus: Adressen und Ports sind ausgeblendet', noframe:'Bleibt das Fenster leer? Dieser Dienst lässt sich nicht einbetten.'}
+  : {fit:'Fit', tidy:'Tidy up', theme:'Light/Dark', run:'running', stop:'stopped', load:'Loading map …', off:'Cannot reach the server', open:'Open', state:'State', on:'running', type:'Type', in:'Connected to', group:'Group', pub:'Public', yes:'yes', close:'Close', net:'Traffic', up:'Up for', d:'days', h:'h', load2:'load', warn:'Warnings', tab:'Open in new tab', details:'Details', demo:'Demo', demoOn:'Demo mode: addresses and ports are hidden', noframe:'Still blank? This service does not allow embedding.'};
 const ICON = {
   internet:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
   gateway:'<rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 16.5h.01M11 16.5h.01M12 9V6M8.5 8a5 5 0 0 1 7 0"/>',
@@ -70,7 +70,7 @@ const ICON = {
   client:'<rect x="5" y="5" width="14" height="10" rx="1.5"/><path d="M3 19h18"/>',
   vpn:'<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'};
 ICON.iot = ICON.ap;
-const BTN = {fit:'<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', tidy:'<rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-4h12v4"/>', theme:'<circle cx="12" cy="12" r="8"/><path d="M12 4v16a8 8 0 0 0 0-16z" fill="currentColor"/>'};
+const BTN = {demo:'<path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z"/><path d="M4 4l16 16"/>', fit:'<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', tidy:'<rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-4h12v4"/>', theme:'<circle cx="12" cy="12" r="8"/><path d="M12 4v16a8 8 0 0 0 0-16z" fill="currentColor"/>'};
 // Two shades per colour: dark theme, light theme
 const HUE = {sky:['#5fd4ff','#0a72b8'], amber:['#ffc163','#8f5400'], violet:['#b9a5ff','#6242c4'], teal:['#4fe0c8','#067a6a'], pink:['#ff9ec7','#b32d6c'], lime:['#b8e35f','#4f7300'], orange:['#ff9f6e','#b24a14']};
 const KIND = {internet:'sky', gateway:'amber', switch:'sky', ap:'pink', iot:'pink', physical:'orange', vm:'violet', lxc:'teal', client:'pink', vpn:'lime'};
@@ -87,9 +87,13 @@ let data = null, stats = {}, warnings = [], sig = '', open = null, touched = fal
 let auto = {}, cards = {}, bars = {}, wires = [], by = {}, cam = {x:0, y:0, k:1}, outline = false, size = {w:1, h:1}, moved = {};
 
 document.documentElement.lang = DE ? 'de' : 'en';
-for (const k of ['fit', 'tidy', 'theme']) { sv('svg', {viewBox:'0 0 24 24', 'aria-hidden':'true'}, $(k)).innerHTML = BTN[k]; $(k).append(T[k]); }
+for (const k of ['fit', 'tidy', 'theme', 'demo']) { sv('svg', {viewBox:'0 0 24 24', 'aria-hidden':'true'}, $(k)).innerHTML = BTN[k]; $(k).append(T[k]); }
 $('msg').textContent = T.load;
 let theme = mem.get('theme') || 'dark';
+// Demo mode: for filming or sharing the screen. Addresses, hostnames in URLs and ports become placeholders; the data itself is untouched.
+let demo = mem.get('demo') === true;
+const mask = s => demo ? String(s ?? '').replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, '192.168.x.x').replace(/(^|[^\w.])(\d+)(?=\b)/g, (m, a, d) => d.length >= 2 && d.length <= 5 && /:$/.test(a) ? a + 'xxxx' : m).replace(/^(https?:\/\/)[^\/:]+/, '$1host') : (s ?? '');
+function demoPaint() { $('demo').setAttribute('aria-pressed', demo); $('demo').title = demo ? T.demoOn : ''; if (data) redraw(); if (open && !$('info').hidden) info(open); }
 const hue = c => HUE[c][theme === 'light' ? 1 : 0];
 function paint() { document.documentElement.dataset.theme = theme; for (const id in cards) cards[id].style.setProperty('--c', hue(cards[id].hue)); }
 
@@ -189,7 +193,7 @@ function draw() {
   }
   const laneHue = {}; let li = 0;
   for (const h of L.heads) {
-    const e = el('div', 'g', stage); e.textContent = h.t; laneHue[h.t] ??= LANES[li++ % LANES.length];
+    const e = el('div', 'g', stage); e.textContent = demo ? String(h.t).replace(/\b\d{1,3}(?:\.\d{1,3}){3}(?:\/\d+)?/g, '192.168.x.x') : h.t; laneHue[h.t] ??= LANES[li++ % LANES.length];
     Object.assign(e.style, {left: h.x + 'px', top: h.y + 'px', width: 2 * CW + 'px'});
   }
   data.nodes.forEach((n, i) => {
@@ -199,8 +203,8 @@ function draw() {
     const icon = el('span', 'i', e);
     if (n.kind === 'container') icon.textContent = [...n.name][0]?.toUpperCase() || ''; else sv('svg', {viewBox:'0 0 24 24'}, icon).innerHTML = ICON[n.kind] || ICON.physical;
     icon.setAttribute('aria-hidden', 'true');
-    const t = el('span', 't', e); el('b', '', t).textContent = n.name;
-    el('i', '', t).textContent = running(n) ? (n.kind === 'container' ? n.port : n.ip) || '' : T.stop;
+    const t = el('span', 't', e); el('b', '', t).textContent = mask(n.name);
+    el('i', '', t).textContent = running(n) ? mask((n.kind === 'container' ? n.port : n.ip) || '') : T.stop;
     el('span', 's', e);
     if (!a.sm) { e.style.height = high(n.id) + 'px'; if (stats[n.id]) bars[n.id] = el('span', 'm', e); }
     place(n.id); grab(e, n);
@@ -291,7 +295,7 @@ function popup(n) {
   const u = href(n); if (!u) return info(n);
   open = null; $('info').hidden = true;
   const b = $('pop'); b.replaceChildren(); b.hidden = false; clearTimeout(popTimer);
-  const h = el('header', '', b), t = el('h2', '', h); t.textContent = n.name; el('i', '', t).textContent = u.replace(/^https?:\/\//, '');
+  const h = el('header', '', b), t = el('h2', '', h); t.textContent = mask(n.name); el('i', '', t).textContent = mask(u).replace(/^https?:\/\//, '');
   const d = el('button', '', h); d.textContent = T.details; d.onclick = () => info(n);
   const a = el('a', 'b', h); a.href = u; a.target = '_blank'; a.rel = 'noopener'; a.title = T.tab;
   sv('svg', {viewBox:'0 0 24 24', 'aria-hidden':'true'}, a).innerHTML = '<path d="M14 4h6v6M20 4l-9 9M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/>'; el('span', '', a).textContent = T.tab;
@@ -306,9 +310,9 @@ function popup(n) {
 }
 function closePop() { const b = $('pop'); if (b.hidden) return false; clearTimeout(popTimer); b.replaceChildren(); b.hidden = true; return true; }
 function info(n) {
-  open = n; const b = panel(n.name), dl = el('dl', '', b), s = stats[n.id];
+  open = n; const b = panel(mask(n.name)), dl = el('dl', '', b), s = stats[n.id];
   const row = (k, v) => { if (v) { el('dt', '', dl).textContent = k; el('dd', '', dl).textContent = v; } };
-  row(T.state, running(n) ? T.on : T.stop); row(T.type, n.kind); row('IP', n.ip); row('Port', n.port); row(T.in, by[n.parent]?.name); row(T.group, n.lane); row(T.pub, n.public && T.yes);
+  row(T.state, running(n) ? T.on : T.stop); row(T.type, n.kind); row('IP', mask(n.ip)); row('Port', mask(n.port)); row(T.in, mask(by[n.parent]?.name)); row(T.group, n.lane); row(T.pub, n.public && T.yes);
   if (s?.maxmem) { row('CPU', num(s.cpu) + ' %'); row('RAM', gb(s.mem) + ' / ' + gb(s.maxmem) + ' GB'); }
   if (s?.gpu) row('GPU', Math.round(s.gpu.temp) + ' °C, ' + Math.round(s.gpu.util || 0) + ' % ' + T.load2);
   if (s?.net !== undefined) row(T.net, rate(s.net));
@@ -354,6 +358,7 @@ V.addEventListener('wheel', e => { e.preventDefault(); touched = true; zoom(e.cl
 
 const redraw = () => { draw(); meters(); touched || fit(); };
 $('theme').onclick = () => { theme = theme === 'dark' ? 'light' : 'dark'; mem.set('theme', theme); paint(); };
+$('demo').onclick = () => { demo = !demo; mem.set('demo', demo); demoPaint(); };
 $('fit').onclick = () => { if (!data) return; touched = false; redraw(); };
 $('tidy').onclick = () => { if (!data) return; mem.set(slot(), {}); touched = false; redraw(); };
 addEventListener('resize', () => { if (data && !touched) redraw(); });
@@ -377,5 +382,5 @@ async function live() {
     if (open && !$('info').hidden) info(open);
   } catch {}
 }
-paint(); load().then(live); setInterval(load, 10000); setInterval(live, 5000);
+paint(); demoPaint(); load().then(live); setInterval(load, 10000); setInterval(live, 5000);
 </script></body></html>
