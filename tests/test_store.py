@@ -94,6 +94,33 @@ class Recipe(unittest.TestCase):
         for text in ("", "[]", "name: a", "name: ../a\nservices: {a: {image: x}}", "a: [", "name: a\nservices: {a: x}"):
             self.code("recipe", recipe.parse, text)
 
+    def test_recipes_cannot_get_around_the_warnings_or_into_other_stacks(self):
+        service = "name: a\nservices: {a: {image: x, %s}}\n"
+        for extra in (
+                # compose fills these in only after the risks were worked out
+                'network_mode: "${X:-host}"', 'volumes: [{type: "${X:-bind}", source: /etc, target: /h}]',
+                'volumes: ["/DATA/${X:-../etc}:/h"]', 'volumes: ["/DATA/.$X./etc:/h"]', 'privileged: "$X"',
+                # relative to the compose file, so they end up anywhere
+                'volumes: [{type: bind, source: x/../../../etc, target: /h}]', 'volumes: ["./x:/h"]', 'volumes: ["~/x:/h"]',
+                "volumes: [{type: image, source: x, target: /h}]",
+                # another container's network is how the Docker write proxy is reached
+                'network_mode: "container:homelab-map"', 'pid: "container:homelab-map"', 'ipc: "container:homelab-map"',
+                # compose reads this file where it runs, which is the map's container
+                'security_opt: ["seccomp:/config/config.yaml"]', 'security_opt: [seccomp=/data/x.json]'):
+            self.code("recipe", recipe.parse, service % extra)
+        base = service % "networks: [n]"
+        for extra in ("networks: {n: {external: true, name: rackglow_store}}", "networks: {n: {driver: macvlan}}",
+                      "networks: {n: {driver_opts: {parent: eth0}}}", 'networks: {n: {name: "${X:-rackglow_store}"}}',
+                      "volumes: {v: {external: true}}", "volumes: {v: {name: other_db}}"):
+            self.code("recipe", recipe.parse, base + extra)
+        for fine in ('user: "$PUID:${PGID}"', "security_opt: [seccomp:unconfined, no-new-privileges:true]",
+                     'environment: {A: "${B:-c}"}', "network_mode: bridge"):
+            recipe.parse(service % fine)
+
+    def test_recipes_cannot_set_the_maps_own_labels(self):
+        doc, _ = build("name: a\nservices: {a: {image: x}, b: {image: x, labels: [homelab-map.hide=true, rackglow.main=1, a.b=c]}}")
+        self.assertEqual(doc["services"]["b"]["labels"], {"a.b": "c", "rackglow.app": "org.example.demo"})
+
     def test_far_reaching_rights_are_listed(self):
         doc = recipe.parse("""
 name: a
@@ -118,7 +145,7 @@ INDEX = {"apps": [{"id": "org.example.demo", "title": "Demo", "tagline": "A demo
 
 class FakeDocker:
     def __init__(self):
-        self.list, self.down = [], False
+        self.list, self.nets, self.down = [], [], False
 
     def containers(self):
         if self.down:
@@ -126,7 +153,7 @@ class FakeDocker:
         return self.list
 
     def get(self, path):
-        return {"Arch": "amd64"}
+        return self.nets if path == "/networks" else {"Arch": "amd64"}
 
 
 class StoreCase(unittest.TestCase):
@@ -220,6 +247,24 @@ class Service(StoreCase):
         self.docker.down = True
         self.code("docker", self.store.install, self.req())
         self.assertEqual(self.calls, [])
+
+    def test_networks_of_other_stacks_are_not_joined(self):
+        # compose only warns about a network that belongs to someone else, and joins it
+        self.files["/apps/org.example.demo/docker-compose.yml"] = (RECIPE + "networks: {store: {name: rackglow_store}}\n").encode()
+        self.docker.nets = [{"Name": "rackglow_store"}]
+        self.code("network", self.store.install, self.req())
+        self.assertEqual(self.calls, [])
+        self.docker.nets = [{"Name": "bridge"}]
+        self.store.install(self.req())
+        self.assertEqual(self.wait()["state"], "done")
+
+    def test_a_download_cut_short_falls_back_to_the_other_source(self):
+        import http.client
+        import io
+        from unittest import mock
+        from homelab_map.store import catalogue
+        with mock.patch.object(catalogue.urllib.request, "urlopen", side_effect=[http.client.IncompleteRead(b""), io.BytesIO(b"ok")]):
+            self.assertEqual(catalogue.download("/index.json"), b"ok")
 
     def test_one_job_at_a_time_and_only_what_was_shown(self):
         self.code("changed", self.store.install, self.req(hash="old"))

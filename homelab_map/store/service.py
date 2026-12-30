@@ -67,7 +67,7 @@ class Store:
             count = self.failed.get(address, (0, 0))[0]
             if count >= TRIES:
                 raise RecipeError("wait")
-            if not hmac.compare_digest(str(password).encode(), str(self.cfg["password"]).encode()):
+            if not hmac.compare_digest(str(password).encode("utf8", "replace"), str(self.cfg["password"]).encode()):
                 self.failed[address] = (count + 1, now)
                 raise RecipeError("password")
             self.failed.pop(address, None)
@@ -76,6 +76,12 @@ class Store:
     def _containers(self):
         try:
             return self.client.containers()
+        except Exception as e:
+            raise RecipeError("docker", redact(e)[:200])
+
+    def _networks(self):
+        try:
+            return {n["Name"] for n in self.client.get("/networks")}
         except Exception as e:
             raise RecipeError("docker", redact(e)[:200])
 
@@ -155,10 +161,11 @@ class Store:
             raise RecipeError("arch")
         doc = recipe.parse(self.catalogue.recipe(app))
         name, title = doc["name"], str(app.get("title") or doc["name"])
-        wanted = set(recipe.container_names(doc))
+        wanted, networks = set(recipe.container_names(doc)), set(recipe.network_names(doc))
         text, web = recipe.build(doc, app["id"], title, _dict(req, "ports"), _dict(req, "folders"),
                                  _dict(req, "env"), self.folder)
         containers = self._containers()
+        joined = networks & self._networks() if networks else None
         with self.lock:
             self._idle()
             if name in self._records():
@@ -167,6 +174,8 @@ class Store:
                 taken = wanted & {n.lstrip("/") for n in c.get("Names") or []}
                 if taken:
                     raise RecipeError("container", min(taken))
+            if joined:  # compose would join it: other stacks' containers, or the Docker proxy, would be in reach
+                raise RecipeError("network", min(joined))
             clash = set(map(tuple, web.pop("ports"))) & self._busy(containers)
             if clash:
                 raise RecipeError("port_busy", ", ".join(str(p) for p, _ in sorted(clash)))
