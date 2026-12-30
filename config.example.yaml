@@ -144,6 +144,7 @@ outputs:
 # store:
 #   password: ${STORE_PASSWORD}      # at least 8 characters; asked for before every change
 #   own_containers: true             # also create containers of your own, from a form or a compose file
+#   manage_containers: true          # also start, stop and remove the containers you already have
 #   folder: /DATA                    # where apps keep their data on this machine
 #   puid: 1000                       # the user apps run as, where they support it
 #   pgid: 1000
