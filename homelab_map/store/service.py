@@ -102,12 +102,14 @@ class Store:
             containers = self._containers()
         except RecipeError as e:
             problem = {"error": e.code, "detail": e.detail}
-        states = collections.defaultdict(list)
+        states, main = collections.defaultdict(list), collections.defaultdict(list)
         for c in containers:
-            states[(c.get("Labels") or {}).get("com.docker.compose.project")].append(c.get("State"))
+            labels = c.get("Labels") or {}
+            for group in [states] + [main] * ("rackglow.main" in labels):
+                group[labels.get("com.docker.compose.project")].append(c.get("State"))
         apps = []
         for name, r in self._records().items():
-            found = states[recipe.project(name)]
+            found = main.get(recipe.project(name)) or states[recipe.project(name)]
             state = "unknown" if problem else next((s for s in ("restarting", "running") if s in found), "stopped")
             apps.append({"name": name, "id": r["id"], "title": r["title"], "web": r["web"], "state": state})
         return {"apps": apps, "job": self.job, "host": self.host, "problem": problem}
@@ -164,13 +166,15 @@ class Store:
         wanted, networks = set(recipe.container_names(doc)), set(recipe.network_names(doc))
         text, web = recipe.build(doc, app["id"], title, _dict(req, "ports"), _dict(req, "folders"),
                                  _dict(req, "env"), self.folder)
-        containers = self._containers()
-        joined = networks & self._networks() if networks else None
         with self.lock:
             self._idle()
+            containers = self._containers()
+            joined = networks & self._networks() if networks else None
             if name in self._records():
                 raise RecipeError("installed", title)
             for c in containers:
+                if (c.get("Labels") or {}).get("com.docker.compose.project") == recipe.project(name):
+                    raise RecipeError("container", (c.get("Names") or [recipe.project(name)])[0].lstrip("/"))
                 taken = wanted & {n.lstrip("/") for n in c.get("Names") or []}
                 if taken:
                     raise RecipeError("container", min(taken))
@@ -211,8 +215,11 @@ class Store:
             if job["action"] == "install":
                 error = self._compose(job, "pull", "pull") or self._compose(job, "up", "up", "-d")
                 if error:  # leave nothing half-installed behind; its folders stay
-                    self._compose({}, "", "down")
-                    shutil.rmtree(folder, ignore_errors=True)
+                    left = self._compose({}, "", "down")
+                    if left:  # stays in the list, so it can be removed there
+                        error += "\n" + left
+                    else:
+                        shutil.rmtree(folder, ignore_errors=True)
             elif job["action"] == "start":
                 error = self._compose(job, "up", "up", "-d")
             elif job["action"] == "stop":
@@ -258,7 +265,7 @@ class Store:
     def _env(self, name):
         home = os.path.join(self.dir, "docker")
         os.makedirs(home, exist_ok=True)
-        return {"PATH": os.environ.get("PATH", ""), "HOME": home, "DOCKER_CONFIG": os.environ.get("DOCKER_CONFIG", home),
+        return {"PATH": os.environ.get("PATH", ""), "HOME": home, "DOCKER_CONFIG": home,
                 "DOCKER_HOST": self.cfg["endpoint"], "AppID": name, "TZ": os.environ.get("TZ") or "UTC",
                 "PUID": str(self.cfg["puid"]), "PGID": str(self.cfg["pgid"])}
 

@@ -26,7 +26,10 @@ CONFIG = {"content", "name"}                # not `file` or `environment`: those
 NETWORK = {"name", "driver", "internal", "ipam", "attachable", "enable_ipv6", "labels"}  # not `external`: other stacks' networks
 VOLUME = {"driver", "driver_opts", "labels"}  # not `external` or `name`: other stacks' data
 MOUNTS = {"bind", "volume", "tmpfs"}
-# Compose fills in variables after the risks were worked out, so where it matters only these may be used
+RUNTIMES = {None, "", "runc", "nvidia"}      # others are programs of the host nobody was warned about
+# Compose fills in variables after the risks were worked out. They are fine in plain settings; WITH_VARIABLES may use
+# the ones the store sets; anywhere else there are none ($AppID is the recipe's own name, so it can be any word)
+WITH_VARIABLES = {"volumes", "user", "container_name", "hostname"}
 FREE_TEXT = {"environment", "command", "entrypoint", "healthcheck", "labels", "x-casaos"}
 VARIABLE_RE = re.compile(r"\$\$|\$(?:(?:AppID|PUID|PGID|TZ)\b|\{(?:AppID|PUID|PGID|TZ)\})")
 HARMLESS = {"/etc/localtime", "/etc/timezone"}
@@ -98,16 +101,21 @@ def _escapes(doc):
     """Values that would hide a risk from risks(), reach into other stacks or read files where compose runs."""
     for section in ("networks", "volumes"):
         for text in _texts(doc.get(section)):
-            if "$" in VARIABLE_RE.sub("", text):
+            if "$" in text:
                 yield f"{section}: {text}"
     for name, net in (doc.get("networks") or {}).items():
         if (net or {}).get("driver") not in (None, "", "default", "bridge"):
             yield f"networks.{name}.driver"  # macvlan and the like sit directly on your network
+    for name, vol in (doc.get("volumes") or {}).items():
+        if (vol or {}).get("driver") not in (None, "", "local"):
+            yield f"volumes.{name}.driver"  # a program of the host that can hand out anything
     for name, svc in doc["services"].items():
+        if svc.get("runtime") not in RUNTIMES:
+            yield f"{name}.runtime"
         for key, value in svc.items():
             if key not in FREE_TEXT:
                 for text in _texts(value):
-                    if "$" in VARIABLE_RE.sub("", text):
+                    if "$" in (VARIABLE_RE.sub("", text) if key in WITH_VARIABLES else text):
                         yield f"{name}.{key}: {text}"
         for key in ("network_mode", "pid", "ipc"):
             if str(svc.get(key)).startswith("container:"):
@@ -194,6 +202,9 @@ def risks(doc, binds=None):
             add("device", str(dev.get("source") if isinstance(dev, dict) else dev).split(":")[0])
         if svc.get("device_cgroup_rules"):
             add("device", "device_cgroup_rules")
+        reserved = ((svc.get("deploy") or {}).get("resources") or {}).get("reservations") or {}
+        if svc.get("gpus") or svc.get("runtime") == "nvidia" or reserved.get("devices"):
+            add("device", "GPU")
     for source in binds if binds is not None else [b[2] for b in _binds(doc)]:
         if source in HARMLESS or _inside(posixpath.normpath(source), ROOT):
             continue
