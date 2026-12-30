@@ -37,10 +37,10 @@ ROOT = "/DATA"                              # where the catalogue puts everythin
 
 
 class RecipeError(Exception):
-    """`code` is shown translated by the page, `detail` as it is."""
-    def __init__(self, code, detail=""):
+    """`code` is shown translated by the page, `detail` as it is. `risks`: what has to be accepted first."""
+    def __init__(self, code, detail="", risks=None):
         super().__init__(f"{code}: {detail}" if detail else code)
-        self.code, self.detail = code, str(detail)
+        self.code, self.detail, self.risks = code, str(detail), risks
 
 
 class _Loader(yaml.SafeLoader):
@@ -62,7 +62,8 @@ class _Dumper(yaml.SafeDumper):
         return True
 
 
-def parse(text):
+def parse(text, prepare=None):
+    """`prepare` may change the document before anything in it is checked."""
     try:
         doc = yaml.load(text, _Loader)
     except (yaml.YAMLError, RecursionError) as e:
@@ -70,6 +71,9 @@ def parse(text):
     services = doc.get("services") if isinstance(doc, dict) else None
     if not isinstance(services, dict) or not services or not all(isinstance(s, dict) for s in services.values()):
         raise RecipeError("recipe", "no services")
+    if prepare:
+        doc = prepare(doc)
+        services = doc["services"]
     if not NAME_RE.match(str(doc.get("name"))):
         raise RecipeError("recipe", "name")
     bad = [k for k in doc if k not in TOP and not str(k).startswith("x-")]
@@ -151,7 +155,9 @@ def _binds(doc):
                 if v.get("type", "bind") != "bind":
                     continue
             else:
-                source, _, target = _fill(v, doc).partition(":")
+                source, colon, target = _fill(v, doc).partition(":")
+                if not colon:
+                    continue  # only a path in the container: a nameless volume
                 target = target.split(":")[0]
             if isinstance(v, dict) or source.startswith(("/", ".", "~", "$")):
                 yield name, i, source, target
@@ -252,9 +258,10 @@ def _check_path(value):
     return path
 
 
-def build(doc, app_id, title, ports=None, folders=None, env=None, folder=ROOT):
+def build(doc, app_id, title, ports=None, folders=None, env=None, folder=ROOT, keep=()):
     """The compose file to run, and where its web page will be: (text, web). Changes `doc`.
-    `ports`, `folders` and `env` hold the user's own values, by the keys describe() gave."""
+    `ports`, `folders` and `env` hold the user's own values, by the keys describe() gave.
+    `keep`: labels for the map that may stay."""
     ports, folders, env = ports or {}, folders or {}, env or {}
     x = doc.pop("x-casaos", None) or {}
     main = main_service({**doc, "x-casaos": x})
@@ -304,7 +311,7 @@ def build(doc, app_id, title, ports=None, folders=None, env=None, folder=ROOT):
         labels = svc.get("labels") or {}
         if isinstance(labels, list):
             labels = dict(str(v).partition("=")[::2] for v in labels)
-        labels = {k: v for k, v in labels.items() if not str(k).startswith(("homelab-map.", "rackglow.", "com.docker.compose."))}
+        labels = {k: v for k, v in labels.items() if k in keep or not str(k).startswith(("homelab-map.", "rackglow.", "com.docker.compose."))}
         svc["labels"] = {**labels, **mine}
     doc.pop("version", None)  # obsolete, compose only warns about it
     doc["name"] = project(doc["name"])

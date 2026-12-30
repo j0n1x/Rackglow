@@ -1,4 +1,4 @@
-"""Installs, stops, starts and removes a real app through the running stack, the way the page does it.
+"""Installs, stops, starts and removes a real app and an own container through the running stack, the way the page does it.
 
 Not one of the unit tests: it needs Docker, the internet and the stack from docker-compose.yml with the
 store switched on. CI runs it. Set STORE_PASSWORD, or have it in .env.
@@ -69,13 +69,42 @@ def change(action, **body):
     until(f"{action} finishes", 400, finished)
 
 
-def state():
-    return next((a["state"] for a in call("status")[1]["apps"] if a["name"] == NAME), None)
+def state(name=NAME):
+    return next((a["state"] for a in call("status")[1]["apps"] if a["name"] == name), None)
 
 
 def answers():
     with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/", timeout=5) as r:
         return r.status == 200
+
+
+def own_container():
+    compose = """
+services:
+  web:
+    image: busybox:${TAG:-latest}
+    command: sh -c 'echo hello > /www/index.html; exec httpd -f -h /www'
+    init: true
+    cap_add: [NET_ADMIN]
+    ports: ["%s:80"]
+    volumes: ["./www:/www"]
+""" % PORT
+    order = {"title": "CI Web", "compose": compose}
+    code, answer = call("create", {"password": password(), **order})
+    expect("rights are shown before anything starts", (code, answer.get("risks"), state("ci-web")), (409, [["cap", "NET_ADMIN"]], None))
+    change("create", **order, accept=answer["risks"])
+    until("the own container answers", 60, answers)
+    change("stop", name="ci-web")
+    expect("it is stopped", state("ci-web"), "stopped")
+    change("start", name="ci-web")
+    until("it answers again", 60, answers)
+    change("remove", name="ci-web")
+    expect("it is gone", (state("ci-web"), docker("ps", "-aq", "--filter", "label=com.docker.compose.project=rackglow-ci-web")), (None, ""))
+    change("create", title="CI Form", form={"image": "busybox", "env": [{"name": "A", "value": "$b"}], "folders": [{"target": "/data"}]})
+    expect("the form's settings arrive", docker("inspect", "ci-form", "--format", "{{index .Config.Env 0}} {{(index .Mounts 0).Source}}"),
+           "A=$b /DATA/AppData/ci-form/data")
+    expect("the bystander can't be removed", call("remove", {"password": password(), "name": "bystander"})[0], 404)
+    change("remove", name="ci-form")
 
 
 def main():
@@ -108,6 +137,7 @@ def main():
         expect("and so are its containers", docker("ps", "-aq", "--filter", f"label=com.docker.compose.project=rackglow-{NAME}"), "")
         expect("its data is still there", docker("run", "--rm", "-v", f"{app['folders'][0]['path']}:/d:ro", "busybox", "sh", "-c",
                                                 "ls -A /d | grep -q . && echo yes"), "yes")
+        own_container()
         expect("other containers were left alone", docker("inspect", "bystander", "--format", "{{.Id}} {{.State.StartedAt}}"), bystander)
     finally:
         docker("rm", "-f", "bystander", ok=False)

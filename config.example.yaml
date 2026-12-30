@@ -143,6 +143,7 @@ outputs:
 # Also needs COMPOSE_PROFILES=store and STORE_PASSWORD in .env. Read "App store" in the README first.
 # store:
 #   password: ${STORE_PASSWORD}      # at least 8 characters; asked for before every change
+#   own_containers: true             # also create containers of your own, from a form or a compose file
 #   folder: /DATA                    # where apps keep their data on this machine
 #   puid: 1000                       # the user apps run as, where they support it
 #   pgid: 1000

@@ -7,22 +7,28 @@ const S = DE
      about:'Beschreibung', tips:'Vor dem Installieren', ports:'Ports', folders:'Speicherorte', env:'Weitere Einstellungen', site:'Webseite', arch:'Läuft nicht auf dem Prozessor dieses Rechners.',
      used:p => `Port ${p} ist schon belegt.`, risk:'Diese App verlangt weitreichende Rechte', riskAsk:'Diese App bekommt weitreichende Rechte auf deinem Rechner. Installiere sie nur, wenn du ihr vertraust.',
      pw:'Store-Passwort', cancel:'Abbrechen', ok:'Weiter', removeAsk:'Die Container werden gelöscht. Die Daten in den Speicherorten bleiben erhalten.',
-     doing:{install:'wird installiert', start:'wird gestartet', stop:'wird gestoppt', remove:'wird entfernt'}, done:{install:'ist installiert und erscheint gleich auf der Karte.', start:'läuft.', stop:'ist gestoppt.', remove:'ist entfernt.'}, failed:'hat nicht geklappt',
+     doing:{create:'wird erstellt', install:'wird installiert', start:'wird gestartet', stop:'wird gestoppt', remove:'wird entfernt'}, done:{create:'läuft und erscheint gleich auf der Karte.', install:'ist installiert und erscheint gleich auf der Karte.', start:'läuft.', stop:'ist gestoppt.', remove:'ist entfernt.'}, failed:'hat nicht geklappt',
      pull:'Download', up:'Container werden gestartet', close:'Schließen',
+     own:'Eigener Container', ownTag:'selbst erstellt', byForm:'Formular', byFile:'Compose-Datei', name:'Name', image:'Image', imageHint:'z. B. nginx:latest oder ghcr.io/name/app:1.2', create:'Erstellen', anyway:'Trotzdem erstellen', add:'Hinzufügen', drop:'Zeile entfernen',
+     inside:'Container', outside:'Rechner', outsidePort:'Port auf dem Rechner', insidePort:'Port im Container', outsideFolder:'Ordner auf dem Rechner', insideFolder:'Ordner im Container', proto:'Protokoll', env1:'Umgebungsvariablen', key:'Name', value:'Wert', auto:'auto',
+     fileHint:f => `Relative Ordner wie ./daten landen unter ${f}/AppData/<Name>. Es gibt hier keine .env-Datei: Werte bitte direkt eintragen. build, env_file, secrets und Netzwerke oder Volumes anderer Container gehen nicht.`, folderHint:'Ohne Angabe bekommt der Container einen eigenen Ordner unter', ownRisk:'Dieser Container bekommt weitreichende Rechte auf deinem Rechner. Erstelle ihn nur, wenn du das so willst.',
      cat:{Media:'Medien', Productivity:'Produktivität', AI:'KI', Networking:'Netzwerk', Developer:'Entwicklung', Home:'Zuhause', Finance:'Finanzen', Social:'Soziales', Others:'Sonstiges'},
      risks:{privileged:'voller Zugriff auf den Rechner (privileged)', hostnet:'direkter Zugriff auf dein Netzwerk; belegte Ports lassen sich vorher nicht prüfen', hostns:'sieht Prozesse des Rechners', cap:'Systemrecht', unconfined:'ohne Schutzprofil', device:'Gerät', docker:'kann alle Container und damit den Rechner steuern', path:'Zugriff auf Ordner'},
-     err:{password:'Das Passwort stimmt nicht.', wait:'Zu viele Versuche. Bitte eine Minute warten.', busy:'Es läuft schon etwas:', installed:'Schon installiert:', container:'Es gibt schon einen Container mit diesem Namen:', network:'Es gibt schon ein Netzwerk mit diesem Namen:', port_busy:'Schon belegt, Port', port_twice:'Doppelt vergeben, Port', port:'Kein gültiger Port:', folder:'Kein gültiger Ordner (vollständiger Pfad wie /DATA/app):', changed:'Die App wurde gerade aktualisiert. Bitte neu öffnen.', arch:'Läuft nicht auf dem Prozessor dieses Rechners.', docker:'Docker antwortet nicht. Läuft docker-store-proxy?', catalogue:'Der App-Katalog ist nicht erreichbar.', recipe:'Diese App lässt sich hier nicht sicher installieren:', unknown:'Nicht gefunden:', net:'Keine Verbindung zum Server'}}
+     err:{password:'Das Passwort stimmt nicht.', wait:'Zu viele Versuche. Bitte eine Minute warten.', busy:'Es läuft schon etwas:', name:'Bitte einen Namen mit Buchstaben oder Zahlen eingeben.', image:'Kein gültiges Image:', env:'Kein gültiger Name für eine Variable:', variable:'Diese Variable hat hier keinen Wert, bitte direkt eintragen:', request:'Die Eingabe ist zu groß oder unvollständig.', installed:'Schon installiert:', container:'Es gibt schon einen Container mit diesem Namen:', network:'Es gibt schon ein Netzwerk mit diesem Namen:', port_busy:'Schon belegt, Port', port_twice:'Doppelt vergeben, Port', port:'Kein gültiger Port:', folder:'Kein gültiger Ordner (vollständiger Pfad wie /DATA/app):', changed:'Die App wurde gerade aktualisiert. Bitte neu öffnen.', arch:'Läuft nicht auf dem Prozessor dieses Rechners.', docker:'Docker antwortet nicht. Läuft docker-store-proxy?', catalogue:'Der App-Katalog ist nicht erreichbar.', recipe:'Das lässt sich hier nicht sicher starten:', unknown:'Nicht gefunden:', net:'Keine Verbindung zum Server'}}
   : {store:'App store', find:'Search apps', all:'All', mine:'Installed', none:'No app found.', noneMine:'Nothing installed from the store yet.', back:'Back', load:'Loading …',
      install:'Install', open:'Open', start:'Start', stop:'Stop', remove:'Remove', running:'running', stopped:'stopped', restarting:'keeps crashing and restarting', unknown:'state unknown',
      about:'About', tips:'Before you install', ports:'Ports', folders:'Folders', env:'More settings', site:'Website', arch:'Does not run on this machine\'s processor.',
      used:p => `Port ${p} is already in use.`, risk:'This app asks for far-reaching rights', riskAsk:'This app gets far-reaching rights on your machine. Only install it if you trust it.',
      pw:'Store password', cancel:'Cancel', ok:'Continue', removeAsk:'Its containers are deleted. The data in its folders stays.',
-     doing:{install:'is being installed', start:'is starting', stop:'is stopping', remove:'is being removed'}, done:{install:'is installed and will show up on the map in a moment.', start:'is running.', stop:'is stopped.', remove:'is removed.'}, failed:'did not work',
+     doing:{create:'is being created', install:'is being installed', start:'is starting', stop:'is stopping', remove:'is being removed'}, done:{create:'is running and will show up on the map in a moment.', install:'is installed and will show up on the map in a moment.', start:'is running.', stop:'is stopped.', remove:'is removed.'}, failed:'did not work',
      pull:'Download', up:'Starting containers', close:'Close', cat:{},
+     own:'Own container', ownTag:'created by you', byForm:'Form', byFile:'Compose file', name:'Name', image:'Image', imageHint:'e.g. nginx:latest or ghcr.io/name/app:1.2', create:'Create', anyway:'Create anyway', add:'Add', drop:'Remove row',
+     inside:'Container', outside:'Machine', outsidePort:'Port on the machine', insidePort:'Port in the container', outsideFolder:'Folder on the machine', insideFolder:'Folder in the container', proto:'Protocol', env1:'Environment variables', key:'Name', value:'Value', auto:'auto',
+     fileHint:f => `Relative folders like ./data end up in ${f}/AppData/<name>. There is no .env file here: put values in directly. build, env_file, secrets, and networks or volumes of other containers don't work.`, folderHint:'Left empty, the container gets a folder of its own in', ownRisk:'This container gets far-reaching rights on your machine. Only create it if that is what you want.',
      risks:{privileged:'full access to the machine (privileged)', hostnet:'direct access to your network; ports in use can\'t be checked beforehand', hostns:'sees the machine\'s processes', cap:'system right', unconfined:'without a protection profile', device:'device', docker:'can control every container, and so the machine', path:'access to the folder'},
-     err:{password:'Wrong password.', wait:'Too many tries. Please wait a minute.', busy:'Something is already running:', installed:'Already installed:', container:'There is already a container with this name:', network:'There is already a network with this name:', port_busy:'Already in use, port', port_twice:'Used twice, port', port:'Not a valid port:', folder:'Not a valid folder (a full path like /DATA/app):', changed:'The app was just updated. Please open it again.', arch:'Does not run on this machine\'s processor.', docker:'Docker does not answer. Is docker-store-proxy running?', catalogue:'The app catalogue can\'t be reached.', recipe:'This app can\'t be installed safely here:', unknown:'Not found:', net:'Cannot reach the server'}};
+     err:{password:'Wrong password.', wait:'Too many tries. Please wait a minute.', busy:'Something is already running:', name:'Please enter a name with letters or digits.', image:'Not a valid image:', env:'Not a valid name for a variable:', variable:'This variable has no value here, please put it in directly:', request:'The input is too large or incomplete.', installed:'Already installed:', container:'There is already a container with this name:', network:'There is already a network with this name:', port_busy:'Already in use, port', port_twice:'Used twice, port', port:'Not a valid port:', folder:'Not a valid folder (a full path like /DATA/app):', changed:'The app was just updated. Please open it again.', arch:'Does not run on this machine\'s processor.', docker:'Docker does not answer. Is docker-store-proxy running?', catalogue:'The app catalogue can\'t be reached.', recipe:'This can\'t be started safely here:', unknown:'Not found:', net:'Cannot reach the server'}};
 const lang = DE ? 'de' : 'en', MINE = '\0mine';
-let apps = null, status = {apps: [], job: null}, tab = '', shown = null, form = {}, password = '', timer = null, hiddenJob = 0, seen = null;
+let apps = null, status = {apps: [], job: null}, tab = '', shown = null, form = {}, password = '', timer = null, hiddenJob = 0, seen = null, offline = '', draft = null;
 
 /* ---- server ---------------------------------------------------------------------------------- */
 async function api(what, body) {
@@ -38,7 +44,11 @@ const say = e => ((S.err[e.error] || e.error || String(e)) + (e.detail && !['pas
 const picture = (id, file) => 'api/store/asset?id=' + encodeURIComponent(id) + '&file=' + encodeURIComponent(file);
 const installed = id => status.apps.find(a => a.id === id), busy = () => status.job?.state === 'busy';
 function button(text, cls, parent, act) { const b = el('button', cls, parent); b.type = 'button'; b.textContent = text; b.onclick = act; return b; }
-function icon(a, parent) { const i = el('img', 'ic', parent); i.alt = ''; i.loading = 'lazy'; i.onerror = () => { i.onerror = null; i.removeAttribute('src'); }; if (a.icon) i.src = picture(a.id, a.icon); }
+const CUBE = '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/>';
+function icon(a, parent) {
+  if (a.own) { const s = el('span', 'ic cube', parent); sv('svg', {viewBox: '0 0 24 24', 'aria-hidden': 'true'}, s).innerHTML = CUBE; return; }
+  const i = el('img', 'ic', parent); i.alt = ''; i.loading = 'lazy'; i.onerror = () => { i.onerror = null; i.removeAttribute('src'); }; if (a.icon) i.src = picture(a.id, a.icon);
+}
 function address(a) {
   if (!a.web?.port) return '';
   const h = status.host || location.hostname; return `${a.web.scheme}://${h.includes(':') && h[0] !== '[' ? `[${h}]` : h}:${a.web.port}${a.web.path}`;
@@ -51,6 +61,7 @@ $('fit').before(btn);
 const box = el('dialog', '', document.body); box.id = 'store'; box.setAttribute('aria-label', S.store);
 const head = el('header', '', box), back = button('←', '', head, () => list()), title = el('h2', '', head), find = el('input', '', head);
 back.setAttribute('aria-label', S.back); find.type = 'search'; find.placeholder = S.find; find.setAttribute('aria-label', S.find);
+const plus = button('+', 'line', head, () => create()); plus.id = 's-new'; plus.hidden = true; plus.title = S.own; plus.setAttribute('aria-label', S.own); el('span', '', plus).textContent = S.own;
 const x = button('×', '', head, () => box.close()); x.style.fontSize = '20px'; x.setAttribute('aria-label', S.close);
 const strip = el('div', '', box); strip.id = 's-job'; strip.hidden = true; strip.setAttribute('role', 'status');
 const tabs = el('div', '', box); tabs.id = 's-tabs';
@@ -58,8 +69,8 @@ const body = el('div', '', box); body.id = 's-body';
 box.addEventListener('keydown', e => { if (e.key === 'Escape') e.stopPropagation(); });  // closes the store, not what's behind it
 btn.onclick = async () => {
   box.showModal(); list(); poll();
-  if (!apps) try { apps = (await api('apps?lang=' + lang)).sort((a, b) => a.title.localeCompare(b.title)); if (!shown) list(); }
-  catch (e) { if (!shown) message(say(e)); }
+  if (!apps || offline) try { apps = (await api('apps?lang=' + lang)).sort((a, b) => a.title.localeCompare(b.title)); offline = ''; if (!shown) list(); }
+  catch (e) { offline = say(e); apps ??= []; if (!shown) list(); }  // what's installed can still be managed
 };
 box.onclose = () => { shown = null; if (!busy()) clearTimeout(timer); };
 find.oninput = () => { if (tab === MINE) tab = ''; grid(); };
@@ -75,6 +86,7 @@ function update(s) {
   const j = s.job; strip.replaceChildren(); strip.className = '';
   seen ??= j && j.state !== 'busy' ? j.n : 0;  // finished before this page was opened: old news
   const show = j && j.n !== hiddenJob && (j.state === 'busy' || j.n > seen);
+  if (draft && j?.action === 'create' && j.state === 'done' && j.n > (draft.after ?? Infinity)) draft = null;  // it worked: next time start afresh
   strip.hidden = !show && !s.problem;
   if (show) {
     const t = el('span', '', strip);
@@ -88,14 +100,14 @@ function update(s) {
     }
   } else if (s.problem) { strip.className = 'bad'; el('span', '', strip).textContent = say(s.problem); }
   // only redraw what changed, so nobody loses their place, their focus or what they typed
-  const sig = JSON.stringify([s.apps, busy(), s.host]); if (sig === update.sig) return; update.sig = sig;
+  const sig = JSON.stringify([s.apps, busy(), s.host, s.own]); if (sig === update.sig) return; update.sig = sig;
   if (!box.open) return;
-  if (shown) actions(); else if (apps) list(true);
+  if (shown?.draft) { const b = $('s-create'); if (b) b.disabled = busy(); } else if (shown) actions(); else if (apps) list(true);
 }
 
 /* ---- all apps -------------------------------------------------------------------------------- */
 function list(keep) {
-  shown = null; back.hidden = true; title.textContent = S.store; find.hidden = false; tabs.hidden = false;
+  shown = null; back.hidden = true; title.textContent = S.store; find.hidden = false; plus.hidden = !status.own; tabs.hidden = false;
   const top = keep ? body.scrollTop : list.top || 0; list.top = 0;
   if (!apps) return message(S.load);
   const at = keep && tabs.contains(document.activeElement) ? [...tabs.children].indexOf(document.activeElement) : -1;
@@ -109,11 +121,12 @@ function list(keep) {
 function grid() {
   for (const b of tabs.children) b.setAttribute('aria-pressed', b === tabs.children[0] ? tab === '' : b.getAttribute('aria-pressed') === 'true' && tab !== '');
   const words = find.value.toLowerCase().split(/\s+/).filter(Boolean);
-  const all = tab === MINE ? status.apps.map(m => apps.find(a => a.id === m.id) || {id: m.id, title: m.title, tagline: '', category: '', fits: true}) : apps;
+  const mine = status.apps.map(m => apps.find(a => a.id === m.id) || {id: m.id, title: m.title, tagline: (m.images || []).join(', '), category: '', fits: true, own: m.own});
+  const all = tab === MINE ? mine : words.length ? [...apps, ...mine.filter(m => m.own)] : apps;
   const hits = all.filter(a => (!tab || tab === MINE || a.category === tab) && words.every(w => (a.title + ' ' + a.tagline).toLowerCase().includes(w)));
   if (words.length) hits.sort((a, b) => b.title.toLowerCase().includes(words[0]) - a.title.toLowerCase().includes(words[0]));
   const focused = body.contains(document.activeElement) ? document.activeElement.dataset.id : null;
-  if (!hits.length) return message(tab === MINE ? S.noneMine : S.none);
+  if (!hits.length) return message(tab === MINE ? S.noneMine : offline || S.none);
   const ul = el('ul'); ul.id = 's-grid';
   for (const a of hits) {
     const b = button('', '', el('li', '', ul), () => { list.top = body.scrollTop; app(a); }), mine = installed(a.id); b.dataset.id = a.id;
@@ -125,9 +138,10 @@ function grid() {
 
 /* ---- one app --------------------------------------------------------------------------------- */
 async function app(a) {
-  shown = a; form = {}; back.hidden = false; find.hidden = true; tabs.hidden = true; title.textContent = ''; message(S.load); back.focus();
+  shown = a; form = {}; back.hidden = false; find.hidden = plus.hidden = true; tabs.hidden = true; title.textContent = ''; message(S.load); back.focus();
   let d;
-  try { d = await api('app?lang=' + lang + '&id=' + encodeURIComponent(a.id)); }
+  if (a.own) d = {...a, broken: true, ports: [], folders: [], env: [], risks: [], busy: [], screens: [], developer: S.ownTag};
+  else try { d = await api('app?lang=' + lang + '&id=' + encodeURIComponent(a.id)); }
   catch (e) { if (shown !== a) return; if (!installed(a.id)) return message(say(e)); d = {...a, broken: true, ports: [], folders: [], env: [], risks: [], busy: [], screens: []}; }  // it can still be stopped or removed
   if (shown !== a) return;
   shown = d; body.scrollTop = 0;
@@ -137,8 +151,7 @@ async function app(a) {
   el('p', '', t).textContent = [d.developer, d.version].filter(Boolean).join(' · ');
   el('div', '', top).id = 's-act';
   if (d.risks.length) {
-    const r = el('div', 'box risk', w); el('b', '', r).textContent = S.risk; const ul = el('ul', '', r);
-    for (const [code, detail] of d.risks) el('li', '', ul).textContent = (S.risks[code] || code) + (detail ? ': ' + detail : '');
+    const r = el('div', 'box risk', w); el('b', '', r).textContent = S.risk; riskList(d.risks, r);
   }
   if (d.tips) { const b = el('div', 'box', w); el('b', '', b).textContent = S.tips; el('p', 'text', b).textContent = d.tips; }
   el('div', '', w).id = 's-form';
@@ -171,6 +184,7 @@ function fields() {
 }
 function actions() {
   const bar = $('s-act'), d = shown; if (!bar || !d) return; const mine = installed(d.id), had = bar.contains(document.activeElement);
+  if (!mine && d.own) return list();  // just removed
   bar.replaceChildren(); $('s-form').hidden = !!mine;
   if (!mine) { const b = button(S.install, 'go', bar, install); b.disabled = busy() || !d.fits || d.broken; if (!d.fits) el('span', 'tag stopped', bar).textContent = S.arch; if (had) b.focus(); return; }
   el('span', 'tag ' + mine.state, bar).textContent = S[mine.state];
@@ -178,25 +192,76 @@ function actions() {
   const act = (what, text) => { const b = button(text, 'line', bar, () => what === 'remove' ? ask({title: `${mine.title}: ${S.remove}?`, text: S.removeAsk, go: S.remove, must: true}, what, {name: mine.name}) : ask({title: mine.title, go: text}, what, {name: mine.name})); b.disabled = busy(); };
   if (mine.state === 'stopped' || mine.state === 'unknown') act('start', S.start); if (mine.state !== 'stopped') act('stop', S.stop); act('remove', S.remove);
 }
+function riskList(risks, parent) { const ul = el('ul', '', parent); for (const [code, detail] of risks) el('li', '', ul).textContent = (S.risks[code] || code) + (detail ? ': ' + mask(detail) : ''); }
 function install() {
   const d = shown; ask({title: `${d.title}: ${S.install}`, text: d.risks.length ? S.riskAsk : '', go: S.install, must: d.risks.length > 0}, 'install', {id: d.id, hash: d.hash, ...form});
+}
+
+/* ---- a container of your own -------------------------------------------------------------------
+   What's typed stays in `draft` until the container runs, so a typo doesn't cost the whole form. */
+function create() {
+  draft ??= {mode: 'form', title: '', image: '', compose: '', ports: [{}], folders: [{}], env: [{}]}; const D = draft;
+  shown = {draft: true}; back.hidden = false; find.hidden = plus.hidden = tabs.hidden = true; title.textContent = S.own; body.scrollTop = 0;
+  const w = el('form'); w.id = 's-app'; w.noValidate = true; body.replaceChildren(w); let id = 0;
+  const input = (o, key, label, parent, hint) => {
+    const i = el('input', '', parent); i.value = o[key] || ''; i.placeholder = hint || ''; i.autocomplete = 'off'; i.spellcheck = false; i.setAttribute('autocapitalize', 'off');
+    if (label) i.setAttribute('aria-label', label); i.oninput = () => { o[key] = i.value; }; return i;
+  };
+  const row = (key, label, parent, hint) => { const r = el('div', 'row', parent), l = el('label', '', r), i = input(D, key, '', r, hint); l.textContent = label; l.htmlFor = i.id = 's-o' + id++; return i; };
+  const sw = el('div', 'switch', w), pages = {};
+  for (const [key, name] of [['form', S.byForm], ['file', S.byFile]]) { const b = button(name, '', sw, () => { D.mode = key; mode(); }); b.dataset.key = key; }
+  const first = row('title', S.name, w); first.maxLength = 60;
+  const f = pages.form = el('div', '', w), c = pages.file = el('div', '', w);
+  row('image', S.image, f, S.imageHint);
+  const many = (key, name, cells, note) => {
+    el('h3', '', f).textContent = name; if (note) el('p', 'note', f).textContent = note; const all = el('div', '', f);
+    const draw = at => {
+      all.replaceChildren();
+      D[key].forEach((o, n) => { const r = el('div', 'many ' + key, all); cells(o, r); const b = button('×', '', r, () => { D[key].splice(n, 1); draw(); }); b.title = S.drop; b.setAttribute('aria-label', S.drop); });
+      const more = button('+ ' + S.add, 'line', all, () => { D[key].push({}); draw(D[key].length - 1); }); more.setAttribute('aria-label', `${name}: ${S.add}`);
+      if (at >= 0) all.children[at].querySelector('input').focus();
+    };
+    draw();
+  };
+  many('ports', S.ports, (o, r) => {
+    const a = input(o, 'port', S.outsidePort, r, S.outside); a.inputMode = 'numeric'; el('i', '', r).textContent = '→'; const b = input(o, 'target', S.insidePort, r, S.inside); b.inputMode = 'numeric';
+    const s = el('select', '', r); s.setAttribute('aria-label', S.proto); for (const p of ['tcp', 'udp']) { const v = el('option', '', s); v.value = p; v.textContent = p.toUpperCase(); } s.value = o.proto || 'tcp'; s.onchange = () => { o.proto = s.value; };
+  });
+  many('folders', S.folders, (o, r) => { input(o, 'path', S.outsideFolder, r, `${S.outside} (${S.auto})`); el('i', '', r).textContent = '→'; input(o, 'target', S.insideFolder, r, S.inside); }, `${S.folderHint} ${status.folder}/AppData.`);
+  many('env', S.env1, (o, r) => { input(o, 'name', S.key, r, S.key); el('i', '', r).textContent = '='; input(o, 'value', S.value, r, S.value); });
+  const t = el('textarea', '', c); t.value = D.compose; t.spellcheck = false; t.setAttribute('autocapitalize', 'off'); t.setAttribute('aria-label', S.byFile); t.placeholder = 'services:\n  web:\n    image: nginx:latest\n    ports: ["8088:80"]\n    volumes: ["./html:/usr/share/nginx/html"]'; t.oninput = () => { D.compose = t.value; };
+  el('p', 'note', c).textContent = S.fileHint(status.folder);
+  const foot = el('div', '', w); foot.id = 's-foot'; const go = el('button', 'go', foot); go.id = 's-create'; go.textContent = S.create; go.disabled = busy();
+  const mode = () => { for (const k in pages) pages[k].hidden = k !== D.mode; for (const b of sw.children) b.setAttribute('aria-pressed', b.dataset.key === D.mode); };
+  mode(); first.focus();
+  w.onsubmit = e => {
+    e.preventDefault(); if (busy()) return; const full = rows => rows.filter(o => Object.entries(o).some(([k, v]) => k !== 'proto' && v));
+    const what = D.mode === 'file' ? {compose: D.compose} : {form: {image: D.image, ports: full(D.ports), folders: full(D.folders), env: full(D.env)}};
+    D.after = status.job?.n || 0;
+    ask({title: `${D.title || S.own}: ${S.create}`, go: S.create}, 'create', {title: D.title, ...what}, s => { status = s; tab = MINE; list(); });
+  };
 }
 
 /* ---- password and confirmation ---------------------------------------------------------------
    The password is asked for once per visit and only kept in memory: reloading the page forgets it. */
 const dlg = el('dialog', '', document.body); dlg.id = 'ask';
 dlg.addEventListener('keydown', e => { if (e.key === 'Escape') e.stopPropagation(); });
-function ask(q, what, data) {
+function ask(q, what, data, then) {
   dlg.replaceChildren(); const f = el('form', '', dlg); let pw = null, sending = false;
   el('h2', '', f).textContent = q.title; if (q.text) el('p', '', f).textContent = q.text;
   const need = () => { if (pw) return; const l = el('label', ''); l.textContent = S.pw; pw = el('input', '', l); pw.type = 'password'; pw.autocomplete = 'current-password'; pw.required = true; bad.before(l); };
   const bad = el('p', 'bad', f); bad.setAttribute('role', 'alert'); bad.hidden = true;
-  const foot = el('footer', '', f); button(S.cancel, '', foot, () => dlg.close()); const go = el('button', 'go', foot); go.textContent = q.go;
+  const foot = el('footer', '', f), no = button(S.cancel, '', foot, () => dlg.close()); const go = el('button', 'go', foot); go.textContent = q.go;
   if (!password) need();
   const send = async () => {
     if (sending) return; sending = go.disabled = true; const p = pw ? pw.value : password;
-    try { const s = await api(what, {...data, password: p}); password = p; dlg.close(); hiddenJob = 0; update(s); poll(); }
+    try { const s = await api(what, {...data, password: p}); password = p; dlg.close(); hiddenJob = 0; then?.(s); update(s); poll(); }
     catch (e) {
+      if (e.error === 'risks') {  // nothing has happened yet: show what it asks for, then send exactly that back
+        password = p; data = {...data, accept: e.risks}; pw?.parentNode.remove(); pw = null; bad.hidden = true;
+        f.querySelector('.box')?.remove(); const r = el('div', 'box risk'); el('b', '', r).textContent = S.ownRisk; riskList(e.risks, r); bad.before(r);
+        go.textContent = S.anyway; if (!dlg.open) dlg.showModal(); no.focus(); sending = go.disabled = false; return;
+      }
       if (e.error === 'password') { password = ''; need(); pw.value = ''; } else if (e.error !== 'wait' && e.error !== 'net') password = p;  // past the check, so it was right
       bad.textContent = say(e); bad.hidden = false; if (!dlg.open) dlg.showModal(); (pw || go).focus();
     }
