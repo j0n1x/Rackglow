@@ -19,7 +19,7 @@ running and how busy it is, and highlights what has stopped.
 - **Arranges itself for your screen.** A tree on a computer, an indented list on a phone. Drag machines where you want them; your browser remembers
 - **Traces the way.** Point at a machine to light up its connection back to the internet; click a running one to use it right there in a pop-up (or see its details)
 - Dark and light, English and German, and it respects "reduce motion"
-- **App store** (off by default): install apps on this machine from the ZimaOS/CasaOS catalogue, with one click, or start your own containers from a form or a compose file, and manage the ones you already have
+- **App store** (off by default): install apps on this machine from the ZimaOS/CasaOS catalogue, with one click, update them later, start your own containers from a form or a compose file, and manage the ones you already have
 - **Demo mode** (button at the top): addresses, subnets and ports become placeholders, for screenshots and videos
 
 | Light | Phone |
@@ -76,7 +76,7 @@ has no login either.
 ## App store
 
 Browse about 180 self-hosted apps, change ports, folders and settings, and install them on the machine the
-map runs on. You can start, stop and remove what you installed; removing keeps the app's data. Containers you
+map runs on. You can update, start, stop and remove what you installed; removing keeps the app's data. Containers you
 already have are never touched, unless you switch that on (see below).
 
 1. In `.env`, add `COMPOSE_PROFILES=store` and `STORE_PASSWORD=<a long password>`.
@@ -93,6 +93,14 @@ machine. It goes through a second socket proxy that only the map can reach, and 
 password. The page itself is plain http, so anyone who can listen in on your network could read the password:
 put the map behind HTTPS if you don't trust everyone in it. Apps are made by others; ones that ask for
 far-reaching rights show a warning first. Many come with a default password: change it after installing.
+
+**Updates:** a number on the App store button says how many of your apps have a newer version in the catalogue;
+open the app and press *Update*. The new version is downloaded while the old one runs. Your ports, folders,
+settings and data stay; what the new version has no place for, or which extra rights it wants, is listed
+before you confirm. If it doesn't start, or keeps crashing in the first moments, the old version is started
+again. What that can't undo is a new version converting its data, so back up what matters first. Apps the catalogue
+pins to `latest` only show an update when their recipe changes. Old images stay on the disk until you run
+`docker image prune -a`, which removes every image no container uses.
 
 ### Your own containers
 
@@ -125,7 +133,7 @@ change needs the store password.
 - Only this machine: containers on other Docker hosts stay read-only.
 
 The catalogue comes from [CasaOS-AppStore](https://github.com/IceWhaleTech/CasaOS-AppStore) by IceWhale.
-rackglow isn't connected to them. Not possible yet: updating an app by click, other catalogues, other Docker hosts.
+rackglow isn't connected to them. Not possible yet: other catalogues, other Docker hosts.
 
 ## Keep it private
 
