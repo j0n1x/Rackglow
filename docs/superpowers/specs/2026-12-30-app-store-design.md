@@ -1,0 +1,27 @@
+# App store: design
+
+**Why:** start new self-hosted apps from the map, without a terminal or writing compose files, like the store in ZimaOS.
+
+**Goals**
+- A store window in the style of the map (English and German, phone too): icons, categories, search, installed apps marked.
+- App page with description, ports, folders and (folded away) environment variables, since some apps need keys. All can be changed before installing; ports already in use are pointed out.
+- Install with visible progress. The app then appears on the map by itself.
+- Start, stop and remove, only for apps from the store. Removing keeps the app's data.
+
+**Safety**
+- Off by default. Switched on in the config, with a password that every change needs.
+- Existing containers are never touched: store apps get their own compose project prefix (`rackglow-`).
+- Write access goes through a second socket proxy on its own network; the existing one stays read-only.
+- Recipes come from the internet: only known compose keys are let through, none that read files of the map's container.
+  Compose runs with a clean environment, so a recipe can't pick up secrets from `.env`.
+- Apps that ask for far-reaching rights show a warning first.
+
+**Not in this version:** updates by click, other store sources, other Docker hosts.
+
+**Approaches**
+1. *Compose CLI inside the map's container (picked):* runs the recipes exactly as intended; the image grows.
+2. Creating containers through the Docker API ourselves: no extra binary, but a second, incomplete compose.
+3. Only offering the compose file for copying: no write access needed, but no one-click install.
+
+**Catalogue:** the built ZimaOS/CasaOS catalogue (`gh-pages` branch of IceWhaleTech/CasaOS-AppStore): one small index,
+then one recipe per app when it is opened. Icons go through the map's server, so browsers load nothing from outside.

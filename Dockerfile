@@ -1,9 +1,15 @@
+# docker compose, for the app store (off by default)
+FROM docker:29-cli AS docker
+
 FROM python:3.12-slim
 
 # tzdata: "Last updated" in your TZ; openssh-client: reading a Caddyfile over SSH
 RUN apt-get update \
  && apt-get install -y --no-install-recommends tzdata openssh-client \
  && rm -rf /var/lib/apt/lists/*
+
+COPY --from=docker /usr/local/bin/docker /usr/local/bin/docker
+COPY --from=docker /usr/local/libexec/docker/cli-plugins/docker-compose /usr/local/libexec/docker/cli-plugins/docker-compose
 
 WORKDIR /app
 COPY requirements.txt .

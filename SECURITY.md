@@ -15,7 +15,9 @@ reply as soon as possible, and credit in the fix if you'd like it.
 
 In scope: anything in this repository that could leak credentials or network details, let someone
 change something through the app, or run code (for example through device or container names,
-config values, or data returned by UniFi, Proxmox, Docker, Caddy or BookStack).
+config values, recipes from the app catalogue, or data returned by UniFi, Proxmox, Docker, Caddy or
+BookStack). The app store is off by default; when it is on, anything that changes something without its
+password, or lets a recipe reach the map's own files or secrets, is a vulnerability.
 
 The deliberate trade-offs listed under **Security** in the README (the viewer has no login,
 `verify_tls` is off by default, the socket proxy can read container settings) are documented

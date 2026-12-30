@@ -11,7 +11,8 @@ Which containers are drawn:
   - otherwise, containers that publish a port; plus, for a compose project where nothing publishes
     a port (a bot, a background job), its first container ("no web UI")
 Labels you can put on a container: homelab-map.name, homelab-map.group, homelab-map.port,
-homelab-map.hide.
+homelab-map.hide. Apps from the store also carry homelab-map.scheme and homelab-map.path (what their
+address starts and ends with, when it isn't plain http://host:port/) and rackglow.main.
 """
 import http.client
 import json
@@ -131,7 +132,8 @@ def visible(containers, cfg):
     for c in containers:
         if c["name"] in hide or c["labels"].get("homelab-map.hide", "").lower() in ("1", "true", "yes"):
             continue
-        forced = c["name"] in cfg["groups_flat"] or "homelab-map.group" in c["labels"]
+        forced = c["name"] in cfg["groups_flat"] or "homelab-map.group" in c["labels"] \
+            or "rackglow.main" in c["labels"]  # installed from the store: always shown
         if not forced and HELPER_RE.search(c["name"]):
             continue
         keep.append((c, forced))
@@ -184,9 +186,13 @@ def apply(graph, cfg, ccfg, data_dir, describe_cache):
                 port = f":{c['ports'][0]}"  # the Caddy source may pick a better one later
             else:
                 port = "host network" if c["host_network"] else "no web UI"
+            url = ""
+            if node.ip and re.match(r"^:\d+$", port) and {"homelab-map.scheme", "homelab-map.path"} & set(c["labels"]):
+                scheme = "https" if c["labels"].get("homelab-map.scheme") == "https" else "http"
+                url = f"{scheme}://{node.ip}{port}/{c['labels'].get('homelab-map.path', '').lstrip('/')}"
             graph.add(Node(f"ctr:{node.id}:{c['name']}", display_name(c, ccfg["names"]), "container",
                            parent=node.id, port=port, state="running" if c["state"] == "running" else "stopped",
-                           lane_kind="group", source="docker",
+                           lane_kind="group", source="docker", url=url,
                            extra={"container": c["name"], "image": c["image"], "ports": c["ports"],
                                   "private_ports": c["private_ports"], "labels": c["labels"],
                                   "project": c["project"]}))
