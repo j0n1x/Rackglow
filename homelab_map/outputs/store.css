@@ -46,6 +46,7 @@ dialog::backdrop{background:#0008}
 @media(prefers-reduced-motion:reduce){#s-job u::after{animation:none!important;transition:none}}
 
 /* a container of your own */
+#info #s-manage{background:none;color:var(--tx);border:1px solid var(--edge);margin-right:8px}
 #s-new span{margin-left:-1px}.cube{display:grid;place-items:center;color:var(--flow)}.cube svg{width:56%;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .switch{display:flex;gap:4px;margin:8px 0 18px}.switch button{color:var(--dim)}#store .switch button[aria-pressed=true]{background:var(--edge);color:var(--tx);font-weight:600}
 #s-app .note{color:var(--dim);font-size:13px;margin-bottom:10px;overflow-wrap:anywhere}

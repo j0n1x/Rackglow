@@ -81,6 +81,7 @@ DEFAULTS = {
         "password": "",                  # asked for before every change
         "endpoint": "tcp://docker-store-proxy:2375",
         "own_containers": False,         # also let the page create containers from a form or a compose file
+        "manage_containers": False,      # also start, stop and remove containers that weren't created here
         "folder": "/DATA",               # where apps keep their data, on the machine itself
         "puid": 1000,                    # the user apps run as, where they support it
         "pgid": 1000,

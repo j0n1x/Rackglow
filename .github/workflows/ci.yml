@@ -50,6 +50,7 @@ jobs:
           store:
             password: ${STORE_PASSWORD}
             own_containers: true
+            manage_containers: true
           EOF
           mkdir -p data && sudo chown 1000:1000 data
       - name: Leave out the picture renderer (there is no ARM version of it, see README)
@@ -59,7 +60,7 @@ jobs:
       - run: docker compose up -d
       - name: Both catalogue sources, each on its own
         run: docker compose exec -T homelab-map python - < tests/store_sources.py
-      - name: Install, stop, start and remove a real app and an own container
+      - name: Install, stop, start and remove a real app, an own container and one that was there before
         run: python3 tests/store_e2e.py
       - name: Logs
         if: always()

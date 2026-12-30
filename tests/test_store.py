@@ -7,6 +7,7 @@ import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+from unittest import mock
 
 import yaml
 
@@ -15,7 +16,7 @@ from homelab_map.config import ConfigError, DEFAULTS
 from homelab_map.model import Graph
 from homelab_map.outputs import web
 from homelab_map.sources import docker
-from homelab_map.store import own, recipe
+from homelab_map.store import existing, own, recipe
 from homelab_map.store.catalogue import Catalogue
 from homelab_map.store.recipe import RecipeError
 from homelab_map.store.service import Store
@@ -250,6 +251,7 @@ INDEX = {"apps": [{"id": "org.example.demo", "title": "Demo", "tagline": "A demo
 class FakeDocker:
     def __init__(self):
         self.list, self.nets, self.down = [], [], False
+        self.rm, self.asked, self.broken = False, [], False
 
     def containers(self):
         if self.down:
@@ -257,7 +259,12 @@ class FakeDocker:
         return self.list
 
     def get(self, path):
-        return self.nets if path == "/networks" else {"Arch": "amd64"}
+        return self.nets if path == "/networks" else {"Arch": "amd64", "HostConfig": {"AutoRemove": self.rm}}
+
+    def ask(self, method, path, also=(), timeout=10):
+        self.asked.append(f"{method} {path.replace('/containers/', '')}")
+        if self.broken:
+            raise RuntimeError('Docker API /x: HTTP 500 {"message":"port is already allocated"}')
 
 
 class StoreCase(unittest.TestCase):
@@ -332,7 +339,6 @@ class Service(StoreCase):
 
     def test_compose_never_sees_the_maps_own_secrets(self):
         import os
-        from unittest import mock
         with mock.patch.dict(os.environ, {"UNIFI_PASS": "hunter2", "COMPOSE_PROFILES": "store", "DOCKER_CONFIG": "/logins"}):
             self.store.install(self.req())
             self.wait()
@@ -390,7 +396,6 @@ class Service(StoreCase):
     def test_a_download_cut_short_falls_back_to_the_other_source(self):
         import http.client
         import io
-        from unittest import mock
         from homelab_map.store import catalogue
         with mock.patch.object(catalogue.urllib.request, "urlopen", side_effect=[http.client.IncompleteRead(b""), io.BytesIO(b"ok")]):
             self.assertEqual(catalogue.download("/index.json"), b"ok")
@@ -468,6 +473,67 @@ class OwnContainers(StoreCase):
             self.assertEqual((e.exception.code, e.exception.risks), ("risks", [["privileged", ""], ["hostns", "pid"]]))
         self.store.create({**req, "accept": e.exception.risks})
         self.assertEqual(self.wait()["state"], "done")
+
+
+def container(n, name, project="", **more):
+    return {"Id": f"{n:x}{"0" * 63}", "Names": [f"/other/{name}-alias", f"/{name}"], "Image": "img", "State": "running",
+            "Labels": {"com.docker.compose.project": project} if project else {}, **more}
+
+
+class Existing(StoreCase):
+    def setUp(self):
+        super().setUp()
+        self.docker.list = [container(1, "pihole", "dns"), container(2, "db", State="exited"), container(3, "secret"),
+                            container(4, "x", Labels={"homelab-map.hide": "true"}), container(5, "homelab-map-docker-store-proxy")]
+        self.store.hide = {"secret"}
+        self.req = {"name": "pihole", "container": f"ctr:{1:x}{"0" * 63}"}
+
+    def test_off_unless_switched_on(self):
+        s = self.store.status()
+        self.assertEqual((s["manage"], s["others"]), (False, []))
+        for action in ("start", "stop", "remove"):
+            self.code("unknown", self.store.change, action, self.req)
+        self.assertEqual(self.docker.asked, [])
+
+    def test_only_what_is_listed_can_be_changed(self):
+        self.store.cfg["manage_containers"] = True
+        self.assertEqual([(c["name"], c["state"], c["project"]) for c in self.store.status()["others"]],
+                         [("db", "stopped", ""), ("pihole", "running", "dns")])
+        for bad in ({"name": "secret", "container": f"ctr:{3:x}{"0" * 63}"}, {"name": "x", "container": f"ctr:{4:x}{"0" * 63}"},
+                    {"name": "homelab-map-docker-store-proxy", "container": f"ctr:{5:x}{"0" * 63}"},
+                    {"name": "db", "container": f"ctr:{1:x}{"0" * 63}"}, {"name": "pihole", "container": "ctr:../x"},
+                    {"name": "pihole"}, {"name": "pihole", "container": None}, {"name": "pihole", "container": [1]}):
+            self.code("unknown", self.store.change, "remove", bad)
+        self.assertEqual(self.docker.asked, [])
+
+    def test_the_maps_own_stack_and_store_apps_are_left_out(self):
+        found = [container(1, "a", "maps"), container(2, "b", "maps"), container(3, "c", "rackglow-demo"), container(4, "d", "rackglow-gone")]
+        self.assertEqual([c["name"] for c in existing.listed(found, {"demo": {}}, set(), me=f"{1:x}{"0" * 63}"[:12])], ["d"])
+        self.assertEqual([c["name"] for c in existing.listed(found, {}, set(), me="0")], ["a", "b", "c", "d"])
+
+    def test_start_stop_remove(self):
+        self.store.cfg["manage_containers"] = True
+        for action, asked in (("stop", ["POST /stop"]), ("start", ["POST /start"]), ("remove", ["POST /stop", "DELETE "])):
+            self.docker.asked = []
+            self.store.change(action, self.req)
+            self.assertEqual(self.wait()["state"], "done")
+            self.assertEqual([a.replace(f"{1:x}{"0" * 63}", "") for a in self.docker.asked], asked)
+        self.assertEqual(self.calls, [])  # no compose involved
+        self.docker.broken, self.docker.asked = True, []
+        self.store.change("remove", self.req)
+        self.assertEqual((self.wait()["error"], len(self.docker.asked)), ("port is already allocated", 1))
+
+    def test_a_container_that_deletes_itself_counts_as_removed(self):
+        answers = ["", RuntimeError('HTTP 409 {"message":"removal of container x is already in progress"}'), ""]
+        client = mock.Mock(ask=mock.Mock(side_effect=answers))
+        with mock.patch.object(existing.time, "sleep"):
+            self.assertEqual(existing.act(client, "remove", self.req["container"]), "")
+        self.assertEqual(client.ask.call_count, 3)
+
+    def test_stopping_never_deletes_by_accident(self):
+        self.store.cfg["manage_containers"] = self.docker.rm = True
+        self.code("vanishes", self.store.change, "stop", self.req)
+        self.assertEqual(self.docker.asked, [])
 
 
 class Http(StoreCase):
@@ -551,7 +617,6 @@ class OnTheMap(unittest.TestCase):
             def image_labels(self, image): return {}
             def containers(self):
                 return [{"Names": ["/mariadb"], "State": "running", "Labels": labels, "Ports": []}]
-        from unittest import mock
         g, cfg = Graph(), copy.deepcopy(DEFAULTS)
         cfg["containers"]["lookup_online"] = False
         with tempfile.TemporaryDirectory() as d, mock.patch.object(docker, "DockerClient", Client):
