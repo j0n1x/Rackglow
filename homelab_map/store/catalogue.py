@@ -3,6 +3,7 @@
 Everything goes through a cache in data/store/cache, so the store still opens when the source is down,
 and browsers load icons from here, not from a third party.
 """
+import http.client
 import json
 import os
 import re
@@ -33,6 +34,8 @@ def download(path):
             if len(data) > LIMIT:
                 raise OSError("file too large")
             return data
+        except http.client.HTTPException as e:  # cut short
+            error = error or OSError(repr(e))
         except OSError as e:  # URLError and timeouts included
             error = e if not isinstance(error, urllib.error.HTTPError) else error
     raise error

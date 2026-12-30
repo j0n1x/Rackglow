@@ -22,8 +22,8 @@ password, or lets a recipe reach the map's own files or secrets, is a vulnerabil
 Creating own containers (`store.own_containers`) has a switch of its own, also off by default. Whoever has the
 store password can then start any image with any rights, which is as good as root on that machine; that is what
 the feature is for. In scope are: doing so without the password, a pasted compose file that reads files or
-variables of the map's container, one that changes, stops or removes a container it didn't create, and
-far-reaching rights or ties to existing containers, networks or volumes that start without being shown first.
+variables of the map's container, one that gets at containers, networks or volumes it didn't create,
+and far-reaching rights that start without being shown first.
 
 The deliberate trade-offs listed under **Security** in the README (the viewer has no login,
 `verify_tls` is off by default, the socket proxy can read container settings) are documented

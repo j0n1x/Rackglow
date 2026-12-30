@@ -55,20 +55,22 @@ def _place(path, base):
     if path.startswith("/"):
         return path
     clean = posixpath.normpath(path)
-    if path.startswith("~") or clean == ".." or clean.startswith("../"):
+    if not path or path.startswith("~") or clean == ".." or clean.startswith("../"):
         raise RecipeError("folder", path)
     return posixpath.normpath(posixpath.join(base, clean))
 
 
 def from_compose(text, name, known, base):
-    doc = _resolve(recipe.parse(text, name), known)
-    for s, i, source, _ in list(recipe._binds(doc)):
-        vols = doc["services"][s]["volumes"]
-        if isinstance(vols[i], dict):
-            vols[i] = {**vols[i], "source": _place(source, base)}
-        else:
-            vols[i] = _place(source, base) + ":" + vols[i].split(":", 1)[1]
-    return doc
+    def prepare(doc):
+        doc = _resolve({**doc, "name": name}, known)
+        for s, i, source, _ in list(recipe._binds(doc)):
+            vols = doc["services"][s]["volumes"]
+            if isinstance(vols[i], dict):
+                vols[i] = {**vols[i], "source": _place(source, base)}
+            else:
+                vols[i] = _place(source, base) + ":" + vols[i].split(":", 1)[1]
+        return doc
+    return recipe.parse(text, prepare)
 
 
 def _rows(form, key):
@@ -105,25 +107,8 @@ def from_form(form, name, base):
 
 
 def risks(doc, folder):
-    """On top of what recipe.risks() finds: ties to things that were there before."""
-    out = recipe.risks(doc, [b[2] for b in recipe._binds(doc) if not recipe._inside(posixpath.normpath(b[2]), folder)])
-
-    def add(*risk):
-        if list(risk) not in out:
-            out.append(list(risk))
-    for svc in doc["services"].values():
-        for key in ("network_mode", "pid", "ipc"):
-            value = str(svc.get(key) or "")
-            if value.startswith("container:"):
-                add("joins", value.partition(":")[2])
-        mode = str(svc.get("network_mode") or "bridge")
-        if mode not in ("bridge", "none", "host", "default") and not mode.startswith(("service:", "container:")):
-            add("network", mode)
-    for code, key in (("network", "networks"), ("volume", "volumes")):
-        for name, v in (doc.get(key) or {}).items():
-            if isinstance(v, dict) and (v.get("external") not in (None, False, "false") or v.get("name")):
-                add(code, str(v.get("name") or name))
-    return out
+    """Like for recipes, but the folder apps keep their data in may be elsewhere."""
+    return recipe.risks(doc, [b[2] for b in recipe._binds(doc) if not recipe._inside(posixpath.normpath(b[2]), folder)])
 
 
 def read(req, known, folder):

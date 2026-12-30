@@ -67,7 +67,7 @@ class Store:
             count = self.failed.get(address, (0, 0))[0]
             if count >= TRIES:
                 raise RecipeError("wait")
-            if not hmac.compare_digest(str(password).encode(), str(self.cfg["password"]).encode()):
+            if not hmac.compare_digest(str(password).encode("utf8", "replace"), str(self.cfg["password"]).encode()):
                 self.failed[address] = (count + 1, now)
                 raise RecipeError("password")
             self.failed.pop(address, None)
@@ -76,6 +76,12 @@ class Store:
     def _containers(self):
         try:
             return self.client.containers()
+        except Exception as e:
+            raise RecipeError("docker", redact(e)[:200])
+
+    def _networks(self):
+        try:
+            return {n["Name"] for n in self.client.get("/networks")}
         except Exception as e:
             raise RecipeError("docker", redact(e)[:200])
 
@@ -157,10 +163,11 @@ class Store:
             raise RecipeError("arch")
         doc = recipe.parse(self.catalogue.recipe(app))
         name, title = doc["name"], str(app.get("title") or doc["name"])
-        wanted = set(recipe.container_names(doc))
+        wanted, networks = set(recipe.container_names(doc)), set(recipe.network_names(doc))
         text, web = recipe.build(doc, app["id"], title, _dict(req, "ports"), _dict(req, "folders"),
                                  _dict(req, "env"), self.folder)
-        self._put("install", name, {"id": app["id"], "title": title, "version": app.get("version")}, text, web, wanted)
+        self._put("install", name, {"id": app["id"], "title": title, "version": app.get("version")},
+                  text, web, wanted, networks)
 
     def create(self, req):
         """A container of the user's own, from the form or a compose file. Lives next to the store's apps."""
@@ -170,20 +177,21 @@ class Store:
         accepted = req.get("accept") if isinstance(req.get("accept"), list) else []
         if any(r not in accepted for r in risks):
             raise RecipeError("risks", risks=risks)
-        name, wanted = doc["name"], set(recipe.container_names(doc))
+        name, wanted, networks = doc["name"], set(recipe.container_names(doc)), set(recipe.network_names(doc))
         images = [str(s.get("image") or "") for s in doc["services"].values()]
         if not all(images):
             raise RecipeError("image")
         try:  # paths are kept as typed: nothing to move from /DATA here
-            text, web = recipe.build(doc, f"own:{name}", title)
+            text, web = recipe.build(doc, f"own:{name}", title, keep=("homelab-map.group", "homelab-map.hide"))
         except (AttributeError, KeyError, TypeError, ValueError, IndexError) as e:
             raise RecipeError("recipe", e)
         self._put("create", name, {"id": f"own:{name}", "title": title, "version": None, "own": True, "images": images},
-                  text, web, wanted)
+                  text, web, wanted, networks)
 
-    def _put(self, action, name, record, text, web, wanted):
+    def _put(self, action, name, record, text, web, wanted, networks):
         """Write the files of a new app and start it, unless it would get in the way of something."""
         containers = self._containers()
+        joined = networks & self._networks() if networks else None
         with self.lock:
             self._idle()
             if name in self._records():
@@ -196,6 +204,8 @@ class Store:
                 taken = wanted & {n.lstrip("/") for n in c.get("Names") or []}
                 if taken:
                     raise RecipeError("container", min(taken))
+            if joined:  # compose would join it: other stacks' containers, or the Docker proxy, would be in reach
+                raise RecipeError("network", min(joined))
             clash = set(map(tuple, web.pop("ports"))) & self._busy(containers)
             if clash:
                 raise RecipeError("port_busy", ", ".join(str(p) for p, _ in sorted(clash)))

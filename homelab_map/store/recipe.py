@@ -23,6 +23,12 @@ SERVICE = {
     "stop_grace_period", "stop_signal", "storage_opt", "sysctls", "tmpfs", "tty", "ulimits", "user",
     "userns_mode", "uts", "volumes", "working_dir", "x-casaos"}
 CONFIG = {"content", "name"}                # not `file` or `environment`: those are read where compose runs
+NETWORK = {"name", "driver", "internal", "ipam", "attachable", "enable_ipv6", "labels"}  # not `external`: other stacks' networks
+VOLUME = {"driver", "driver_opts", "labels"}  # not `external` or `name`: other stacks' data
+MOUNTS = {"bind", "volume", "tmpfs"}
+# Compose fills in variables after the risks were worked out, so where it matters only these may be used
+FREE_TEXT = {"environment", "command", "entrypoint", "healthcheck", "labels", "x-casaos"}
+VARIABLE_RE = re.compile(r"\$\$|\$(?:(?:AppID|PUID|PGID|TZ)\b|\{(?:AppID|PUID|PGID|TZ)\})")
 HARMLESS = {"/etc/localtime", "/etc/timezone"}
 PORT_RE = re.compile(r"^(?:(?P<ip>.+):)?(?P<pub>\d+(?:-\d+)?):(?P<tgt>\d+(?:-\d+)?)(?:/(?P<proto>tcp|udp))?$")
 PUBLISHED_RE = re.compile(r"^\d{1,5}(-\d{1,5})?$")
@@ -56,14 +62,8 @@ class _Dumper(yaml.SafeDumper):
         return True
 
 
-def _reads_profile(opt):
-    """seccomp=<file> is read where compose runs, so in the map's container."""
-    kind, _, value = str(opt).replace(":", "=", 1).partition("=")
-    return "$" in str(opt) or kind.strip() == "seccomp" and value.strip() != "unconfined"
-
-
-def parse(text, name=None):
-    """`name` replaces the one in the file."""
+def parse(text, prepare=None):
+    """`prepare` may change the document before anything in it is checked."""
     try:
         doc = yaml.load(text, _Loader)
     except (yaml.YAMLError, RecursionError) as e:
@@ -71,17 +71,63 @@ def parse(text, name=None):
     services = doc.get("services") if isinstance(doc, dict) else None
     if not isinstance(services, dict) or not services or not all(isinstance(s, dict) for s in services.values()):
         raise RecipeError("recipe", "no services")
-    if name:
-        doc["name"] = name
+    if prepare:
+        doc = prepare(doc)
+        services = doc["services"]
     if not NAME_RE.match(str(doc.get("name"))):
         raise RecipeError("recipe", "name")
     bad = [k for k in doc if k not in TOP and not str(k).startswith("x-")]
     bad += [f"{n}.{k}" for n, s in services.items() for k in s if k not in SERVICE]
     bad += [f"configs.{n}.{k}" for n, c in (doc.get("configs") or {}).items() for k in (c or {}) if k not in CONFIG]
-    bad += [f"{n}.security_opt" for n, s in services.items() if any(map(_reads_profile, s.get("security_opt") or []))]
+    for section, allowed in (("networks", NETWORK), ("volumes", VOLUME)):
+        bad += [f"{section}.{n}.{k}" for n, v in (doc.get(section) or {}).items() for k in (v or {}) if k not in allowed]
+    if not bad:
+        bad = list(_escapes(doc))
     if bad:
         raise RecipeError("recipe", ", ".join(map(str, bad)))
     return doc
+
+
+def _texts(value):
+    if isinstance(value, dict):
+        value = [*value, *value.values()]
+    if isinstance(value, list):
+        for v in value:
+            yield from _texts(v)
+    elif isinstance(value, str):
+        yield value
+
+
+def _escapes(doc):
+    """Values that would hide a risk from risks(), reach into other stacks or read files where compose runs."""
+    for section in ("networks", "volumes"):
+        for text in _texts(doc.get(section)):
+            if "$" in VARIABLE_RE.sub("", text):
+                yield f"{section}: {text}"
+    for name, net in (doc.get("networks") or {}).items():
+        if (net or {}).get("driver") not in (None, "", "default", "bridge"):
+            yield f"networks.{name}.driver"  # macvlan and the like sit directly on your network
+    for name, svc in doc["services"].items():
+        for key, value in svc.items():
+            if key not in FREE_TEXT:
+                for text in _texts(value):
+                    if "$" in VARIABLE_RE.sub("", text):
+                        yield f"{name}.{key}: {text}"
+        for key in ("network_mode", "pid", "ipc"):
+            if str(svc.get(key)).startswith("container:"):
+                yield f"{name}.{key}"
+        mode = str(svc.get("network_mode") or "bridge")
+        if mode not in ("bridge", "default", "host", "none") and not mode.startswith(("service:", "container:")):
+            yield f"{name}.network_mode: {mode}"  # the name of a network that is already there
+        for opt in svc.get("security_opt") or []:
+            if "seccomp" in str(opt) and not re.match(r"^seccomp[:=]unconfined$", str(opt)):
+                yield f"{name}.security_opt: {opt}"  # a profile is a file, read by compose
+        for v in svc.get("volumes") or []:
+            if isinstance(v, dict) and v.get("type") not in MOUNTS:
+                yield f"{name}.volumes: {v.get('type')}"
+    for name, _, source, _ in _binds(doc):
+        if not source.startswith("/"):
+            yield f"{name}.volumes: {source}"  # relative to the compose file, so it can end up anywhere
 
 
 def _fill(text, doc):
@@ -113,7 +159,7 @@ def _binds(doc):
                 if not colon:
                     continue  # only a path in the container: a nameless volume
                 target = target.split(":")[0]
-            if source.startswith(("/", ".", "~", "$")):
+            if isinstance(v, dict) or source.startswith(("/", ".", "~", "$")):
                 yield name, i, source, target
 
 
@@ -212,9 +258,10 @@ def _check_path(value):
     return path
 
 
-def build(doc, app_id, title, ports=None, folders=None, env=None, folder=ROOT):
+def build(doc, app_id, title, ports=None, folders=None, env=None, folder=ROOT, keep=()):
     """The compose file to run, and where its web page will be: (text, web). Changes `doc`.
-    `ports`, `folders` and `env` hold the user's own values, by the keys describe() gave."""
+    `ports`, `folders` and `env` hold the user's own values, by the keys describe() gave.
+    `keep`: labels for the map that may stay."""
     ports, folders, env = ports or {}, folders or {}, env or {}
     x = doc.pop("x-casaos", None) or {}
     main = main_service({**doc, "x-casaos": x})
@@ -264,6 +311,7 @@ def build(doc, app_id, title, ports=None, folders=None, env=None, folder=ROOT):
         labels = svc.get("labels") or {}
         if isinstance(labels, list):
             labels = dict(str(v).partition("=")[::2] for v in labels)
+        labels = {k: v for k, v in labels.items() if k in keep or not str(k).startswith(("homelab-map.", "rackglow.", "com.docker.compose."))}
         svc["labels"] = {**labels, **mine}
     doc.pop("version", None)  # obsolete, compose only warns about it
     doc["name"] = project(doc["name"])
@@ -278,3 +326,8 @@ def project(name):
 
 def container_names(doc):
     return [_fill(s["container_name"], doc) for s in doc["services"].values() if s.get("container_name")]
+
+
+def network_names(doc):
+    """Networks with a name of their own; the others get the project's name in front."""
+    return [_fill(n["name"], doc) for n in (doc.get("networks") or {}).values() if n and n.get("name")]

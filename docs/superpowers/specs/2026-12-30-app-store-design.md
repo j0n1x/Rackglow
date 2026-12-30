@@ -14,6 +14,9 @@
 - Write access goes through a second socket proxy on its own network; the existing one stays read-only.
 - Recipes come from the internet: only known compose keys are let through, none that read files of the map's container.
   Compose runs with a clean environment, so a recipe can't pick up secrets from `.env`.
+- Recipes can't join other stacks: no external networks or volumes, no `container:` modes, and an app's own network
+  name must be free. Otherwise an app could reach the proxy that can write to Docker.
+- Compose variables are only allowed in plain settings; anywhere else they could hide a right from the warning.
 - Apps that ask for far-reaching rights show a warning first.
 
 **Not in this version:** updates by click, other store sources, other Docker hosts.
