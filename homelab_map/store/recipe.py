@@ -118,7 +118,7 @@ def _escapes(doc):
                 yield f"{name}.{key}"
         mode = str(svc.get("network_mode") or "bridge")
         if mode not in ("bridge", "default", "host", "none") and not mode.startswith(("service:", "container:")):
-            yield f"{name}.network_mode: {mode}"  # the name of a network that is already there
+            yield f"{name}.network_mode: {mode}"
         for opt in svc.get("security_opt") or []:
             if "seccomp" in str(opt) and not re.match(r"^seccomp[:=]unconfined$", str(opt)):
                 yield f"{name}.security_opt: {opt}"  # a profile is a file, read by compose
