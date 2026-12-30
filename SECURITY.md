@@ -25,6 +25,10 @@ the feature is for. In scope are: doing so without the password, a pasted compos
 variables of the map's container, one that gets at containers, networks or volumes it didn't create,
 and far-reaching rights that start without being shown first.
 
+Managing containers that already exist (`store.manage_containers`) is a third switch, off by default. In scope
+are: changing one without the password or while the switch is off, changing one that isn't in the list (hidden
+ones, or the map's own stack), and deleting a volume or folder along with a container.
+
 The deliberate trade-offs listed under **Security** in the README (the viewer has no login,
 `verify_tls` is off by default, the socket proxy can read container settings) are documented
 choices, but ideas for safer defaults are welcome as normal issues.

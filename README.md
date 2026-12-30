@@ -19,7 +19,7 @@ running and how busy it is, and highlights what has stopped.
 - **Arranges itself for your screen.** A tree on a computer, an indented list on a phone. Drag machines where you want them; your browser remembers
 - **Traces the way.** Point at a machine to light up its connection back to the internet; click a running one to use it right there in a pop-up (or see its details)
 - Dark and light, English and German, and it respects "reduce motion"
-- **App store** (off by default): install apps on this machine from the ZimaOS/CasaOS catalogue, with one click, update them later, or start your own containers from a form or a compose file
+- **App store** (off by default): install apps on this machine from the ZimaOS/CasaOS catalogue, with one click, update them later, start your own containers from a form or a compose file, and manage the ones you already have
 - **Demo mode** (button at the top): addresses, subnets and ports become placeholders, for screenshots and videos
 
 | Light | Phone |
@@ -77,7 +77,7 @@ has no login either.
 
 Browse about 180 self-hosted apps, change ports, folders and settings, and install them on the machine the
 map runs on. You can update, start, stop and remove what you installed; removing keeps the app's data. Containers you
-already have are never touched.
+already have are never touched, unless you switch that on (see below).
 
 1. In `.env`, add `COMPOSE_PROFILES=store` and `STORE_PASSWORD=<a long password>`.
 2. In `config.yaml`, add:
@@ -116,7 +116,21 @@ catalogue. Give it a name, then either
 You find them under "Installed", where you can start, stop and remove them; removing keeps their folders and
 volumes. Before something gets far-reaching rights, you see what it is and have to confirm. Joining the network of
 another container, or using its volumes, is refused. Not possible yet: changing a container after creating it (remove it and
-create it again, the data is still there), and managing containers that weren't created here.
+create it again, the data is still there).
+
+### Containers you already have
+
+With `manage_containers: true` under `store:`, you can also start, stop and remove the other containers on this
+machine: under "Other containers" in the store, or with "Manage" in the details of a container on the map. Every
+change needs the store password.
+
+- **Removing can't be undone.** Its folders and volumes stay, but the container's settings and everything else in
+  it are gone. You need your compose file or the original command to create it again.
+- Left out are the map's own containers, those with a `homelab-map.hide` label and those under `containers.hide`.
+- The list has no login, like the map: whoever can open the page sees the names, images and states of all other
+  containers, also of databases and helpers that the map doesn't draw.
+- A container started with `--rm` can only be removed, since stopping would delete it.
+- Only this machine: containers on other Docker hosts stay read-only.
 
 The catalogue comes from [CasaOS-AppStore](https://github.com/IceWhaleTech/CasaOS-AppStore) by IceWhale.
 rackglow isn't connected to them. Not possible yet: other catalogues, other Docker hosts.

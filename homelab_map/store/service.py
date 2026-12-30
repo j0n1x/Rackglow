@@ -17,7 +17,7 @@ import urllib.parse
 
 from ..config import redact
 from ..sources.docker import DockerClient
-from . import own, recipe
+from . import existing, own, recipe
 from .catalogue import Catalogue, write
 from .recipe import RecipeError
 
@@ -48,6 +48,7 @@ class Store:
         self.dir = os.path.join(cfg["data_dir"], "store")
         os.makedirs(os.path.join(self.dir, "apps"), exist_ok=True)
         self.log, self.run = log, run
+        self.hide = set(cfg["containers"]["hide"])
         self.catalogue = catalogue or Catalogue(os.path.join(self.dir, "cache"))
         self.client = client or DockerClient(self.cfg["endpoint"])
         self.folder = "/" + str(self.cfg["folder"]).strip("/")
@@ -161,19 +162,24 @@ class Store:
         except RecipeError as e:
             problem = {"error": e.code, "detail": e.detail}
         states, main = collections.defaultdict(list), collections.defaultdict(list)
+        names = collections.defaultdict(list)
         for c in containers:
             labels = c.get("Labels") or {}
+            names[labels.get("com.docker.compose.project")] += [n.lstrip("/") for n in c.get("Names") or []]
             for group in [states] + [main] * ("rackglow.main" in labels):
                 group[labels.get("com.docker.compose.project")].append(c.get("State"))
         apps = []
-        for name, r in self._records().items():
+        records = self._records()
+        for name, r in records.items():
             found = main.get(recipe.project(name)) or states[recipe.project(name)]
             state = "unknown" if problem else next((s for s in ("restarting", "running") if s in found), "stopped")
             apps.append({"name": name, "id": r["id"], "title": r["title"], "web": r["web"], "state": state,
                          "own": bool(r.get("own")), "images": r.get("images") or [],
-                         "update": self.updates.get(name)})
+                         "containers": names[recipe.project(name)], "update": self.updates.get(name)})
         return {"apps": apps, "job": self.job, "host": self.host, "problem": problem,
-                "own": bool(self.cfg["own_containers"]), "folder": self.folder}
+                "own": bool(self.cfg["own_containers"]), "folder": self.folder,
+                "manage": bool(self.cfg["manage_containers"]),
+                "others": existing.listed(containers, records, self.hide) if self.cfg["manage_containers"] else []}
 
     def list(self, lang):
         keep = ("id", "title", "tagline", "category")
@@ -316,11 +322,27 @@ class Store:
     def change(self, action, req):
         with self.lock:
             self._idle()
+            if "container" in req:
+                return self._manage(action, req)
             name = str(req.get("name"))
             record = self._records().get(name)
             if not record:
                 raise RecipeError("unknown", name)
             self._start(action, name, record["title"], record["id"])
+
+    def _manage(self, action, req):
+        """A container that was there before. Only what the page lists, and only while that is switched on."""
+        if not self.cfg["manage_containers"]:
+            raise RecipeError("unknown", str(req.get("name"))[:100])
+        found = existing.pick(existing.listed(self._containers(), self._records(), self.hide), req)
+        if action == "stop":
+            try:
+                gone = existing.vanishes(self.client, found["id"])
+            except Exception as e:
+                raise RecipeError("docker", redact(e)[:200])
+            if gone:
+                raise RecipeError("vanishes", found["name"])
+        self._start(action, found["name"], found["name"], found["id"])
 
     def _idle(self):
         if self.job and self.job["state"] == "busy":
@@ -336,7 +358,9 @@ class Store:
         name, folder = job["name"], os.path.join(self.dir, "apps", job["name"])
         error = ""
         try:
-            if job["action"] in ("install", "create"):
+            if job["id"].startswith(existing.PREFIX):
+                error = existing.act(self.client, job["action"], job["id"])
+            elif job["action"] in ("install", "create"):
                 # an own image may only exist on this machine: there, only fetch what's missing
                 pull = ["pull"] if job["action"] == "install" else ["pull", "--policy", "missing"]
                 error = self._compose(job, "pull", *pull) or self._compose(job, "up", "up", "-d")
@@ -415,7 +439,7 @@ class Store:
             if not colon or "/" in tag:  # host:5000/app has no tag
                 repo, tag = ref, "latest"
             try:
-                self.client.post(f"/images/{image}/tag?" + urllib.parse.urlencode({"repo": repo, "tag": tag}))
+                self.client.ask("POST", f"/images/{image}/tag?" + urllib.parse.urlencode({"repo": repo, "tag": tag}))
             except Exception as e:
                 self.log(f"store: tag {ref}: {redact(e)[:200]}")
 

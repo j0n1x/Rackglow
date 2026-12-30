@@ -1,4 +1,4 @@
-"""Installs, updates, stops, starts and removes a real app and an own container through the running stack, the way the page does it.
+"""Installs, updates, stops, starts and removes a real app, an own container and one that was there before through the running stack, the way the page does it.
 
 Not one of the unit tests: it needs Docker, the internet and the stack from docker-compose.yml with the
 store switched on. CI runs it. Set STORE_PASSWORD, or have it in .env.
@@ -107,6 +107,34 @@ services:
     change("remove", name="ci-form")
 
 
+def existing_containers():
+    docker("volume", "create", "ci-keep")
+    docker("run", "-d", "--init", "--name", "ci-old", "-v", "ci-keep:/v", "busybox", "sh", "-c", "echo kept > /v/f; sleep 3600")
+    docker("run", "-d", "--init", "--rm", "--name", "ci-fleeting", "busybox", "sleep", "3600")
+
+    def listed():
+        return {c["name"]: c for c in call("status")[1]["others"]}
+
+    def running(name):
+        return docker("ps", "-a", "--filter", f"name=^{name}$", "--format", "{{.State}}")
+    found = listed()
+    expect("the map's own containers are not in the list", [n for n in found if n.startswith("homelab-map")], [])
+    old, fleeting = ({"name": n, "container": found[n]["id"]} for n in ("ci-old", "ci-fleeting"))
+    for name in ("homelab-map", "homelab-map-docker-store-proxy"):
+        own = {"name": name, "container": "ctr:" + docker("inspect", name, "--format", "{{.Id}}")}
+        expect(f"{name} can't be stopped", call("stop", {"password": password(), **own})[0], 404)
+    change("stop", **old)
+    expect("it is stopped", (running("ci-old"), listed()["ci-old"]["state"]), ("exited", "stopped"))
+    change("start", **old)
+    expect("it runs again", running("ci-old"), "running")
+    change("remove", **old)
+    expect("it is gone", (running("ci-old"), "ci-old" in listed()), ("", False))
+    expect("its volume is still there", docker("run", "--rm", "-v", "ci-keep:/v", "busybox", "cat", "/v/f"), "kept")
+    expect("one started with --rm is not stopped by accident", call("stop", {"password": password(), **fleeting})[1]["error"], "vanishes")
+    change("remove", **fleeting)
+    expect("but can be removed", running("ci-fleeting"), "")
+
+
 def main():
     until("the store reaches Docker", 60, lambda: call("status")[1]["problem"] is None)
     docker("run", "-d", "--name", "bystander", "busybox", "sleep", "3600")
@@ -154,9 +182,10 @@ json.dump(record, open(path, "w"))""")
         expect("its data is still there", docker("run", "--rm", "-v", f"{app['folders'][0]['path']}:/d:ro", "busybox", "sh", "-c",
                                                 "ls -A /d | grep -q . && echo yes"), "yes")
         own_container()
+        existing_containers()
         expect("other containers were left alone", docker("inspect", "bystander", "--format", "{{.Id}} {{.State.StartedAt}}"), bystander)
     finally:
-        docker("rm", "-f", "bystander", ok=False)
+        docker("rm", "-f", "bystander", "ci-old", "ci-fleeting", ok=False)
 
 
 if __name__ == "__main__":
