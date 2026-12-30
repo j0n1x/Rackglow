@@ -93,13 +93,15 @@ class _Quiet(http.server.SimpleHTTPRequestHandler):
             raise RecipeError("request")
         if not isinstance(req, dict):
             raise RecipeError("request")
-        if what not in ("install", "create", "start", "stop", "remove"):
+        if what not in ("install", "update", "create", "start", "stop", "remove"):
             raise RecipeError("unknown", what)
         self.store.login(req.get("password", ""), self.client_address[0])
         if what == "install":
             self.store.install(req)
         elif what == "create":
             self.store.create(req)
+        elif what == "update":
+            self.store.update(req)
         else:
             self.store.change(what, req)
         return self.store.status()

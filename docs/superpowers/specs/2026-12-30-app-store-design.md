@@ -19,7 +19,7 @@
 - Compose variables are only allowed in plain settings; anywhere else they could hide a right from the warning.
 - Apps that ask for far-reaching rights show a warning first.
 
-**Not in this version:** updates by click, other store sources, other Docker hosts.
+**Not in this version:** other store sources, other Docker hosts.
 
 **Approaches**
 1. *Compose CLI inside the map's container (picked):* runs the recipes exactly as intended; the image grows.
@@ -28,3 +28,13 @@
 
 **Catalogue:** the built ZimaOS/CasaOS catalogue (`gh-pages` branch of IceWhaleTech/CasaOS-AppStore): one small index,
 then one recipe per app when it is opened. Icons go through the map's server, so browsers load nothing from outside.
+
+**Updates**
+- An update is a recipe that differs from the one the app was installed from (kept in `app.json`), compared without the store's own
+  texts. The catalogue's `content_hash` is no use for this: it changes for nearly every app whenever the catalogue is built.
+- Everything keeps its present value, not only what the user typed: a changed default password or folder would lock an app out
+  of its data. Ports and folders are matched by their place in the container, else by their old default; renamed services by
+  container name or image. What finds no place is shown before confirming.
+- Download first, then switch, then watch for crashes (10 seconds without one, 90 at most). On failure the image tags are pointed
+  back (`latest` has moved by then) and the old compose file is started. Only crashes count: a slow or unhealthy start may be a
+  data migration, and interrupting that does more harm.

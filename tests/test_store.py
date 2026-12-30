@@ -137,6 +137,58 @@ services:
         self.assertEqual([r[0] for r in recipe.risks(doc)],
                          ["privileged", "hostnet", "hostns", "cap", "device", "docker", "docker", "path"])
 
+    # ---- updates: what the user has now goes into the new recipe ----
+    def carry(self, new, old=RECIPE, **own):
+        """(compose file, lost) after installing `old` with the user's `own` values and updating to `new`."""
+        installed, _ = recipe.build(recipe.parse(old), "org.example.demo", "Demo", **own)
+        new = recipe.parse(new)
+        ports, folders, lost = recipe.carry(new, recipe.parse(old), recipe.parse(installed))
+        text, _ = recipe.build(new, "org.example.demo", "Demo", ports, folders)
+        return yaml.load(text, recipe._Loader), lost
+
+    def test_update_keeps_ports_folders_and_settings(self):
+        new = (RECIPE.replace("web:1.0", "web:2.0").replace('"8097"', '"8100"').replace("change-me", "other-default")
+               .replace("MODE: yes,", "MODE: yes, FRESH: 1,").replace("$AppID/config", "$AppID/conf"))
+        doc, lost = self.carry(new, ports={"web/2": "6000-6001"}, folders={"web/0": "/mnt/big"}, env={"web/MODE": "a$b"})
+        s = doc["services"]
+        self.assertEqual(s["web"]["image"], "demo/web:2.0")
+        self.assertEqual((s["web"]["ports"][0]["published"], s["web"]["ports"][2]), ("8097", "6000-6001:5000-5001/udp"))
+        self.assertEqual((s["web"]["volumes"][0]["source"], s["db"]["volumes"]), ("/mnt/big", ["/DATA/AppData/demo/db:/var/lib/postgresql/data"]))
+        self.assertEqual(s["web"]["environment"], {"MODE": "a$$b", "FRESH": "1", "PUID": "$PUID", "UMASK": "022", "HASH": "a$$b"})
+        self.assertEqual(s["db"]["environment"]["POSTGRES_PASSWORD"], "change-me")  # its data was made with this one
+        self.assertEqual(lost, [])
+
+    def test_update_follows_renamed_services_and_moved_targets(self):
+        old = """
+name: demo
+services:
+  db: {image: "postgres:17", volumes: ["/DATA/AppData/demo/db:/var/lib/postgresql/data"]}
+  app: {image: "x:1", container_name: demo, environment: {DB: "db:5432", KEEP: a}, ports: ["80:80"], volumes: ["/DATA/AppData/demo:/data"]}
+"""
+        new = """
+name: demo
+services:
+  init: {image: "busybox:1", volumes: ["/DATA/AppData/demo:/x"]}
+  postgres: {image: "postgres:18", volumes: ["/DATA/AppData/demo/db:/var/lib/postgresql"]}
+  web: {image: "y:2", container_name: demo, environment: {DB: "postgres:5432", KEEP: b}, ports: ["80:8080"], volumes: ["/DATA/AppData/demo:/data"]}
+"""
+        doc, lost = self.carry(new, old, ports={"app/0": "9000"}, folders={"db/0": "/mnt/db", "app/0": "/mnt/app"})
+        s = doc["services"]
+        self.assertEqual((s["web"]["ports"], s["web"]["volumes"]), (["9000:8080"], ["/mnt/app:/data"]))
+        self.assertEqual((s["init"]["volumes"], s["postgres"]["volumes"]), (["/mnt/app:/x"], ["/mnt/db:/var/lib/postgresql"]))
+        self.assertEqual(s["web"]["environment"], {"DB": "postgres:5432", "KEEP": "a"})
+        self.assertEqual(lost, [])
+
+    def test_update_says_what_has_no_place_any_more(self):
+        new = "name: demo\nservices: {web: {image: 'demo/web:2'}}\n"
+        _, lost = self.carry(new, ports={"web/1": "2222"}, env={"web/MODE": "x"}, folders={"web/0": "/mnt/big"})
+        self.assertEqual(lost, [["port", "2222"], ["folder", "/DATA/AppData/demo/db"], ["folder", "/mnt/big"], ["folder", "cache"], ["env", "MODE"]])
+
+    def test_only_a_real_change_is_an_update(self):
+        same = recipe.parse(RECIPE.replace("target: 80,", "target: '80',").replace("index: /admin", "index: /x"))
+        self.assertEqual(recipe.essence(same), recipe.essence(recipe.parse(RECIPE)))
+        self.assertNotEqual(recipe.essence(recipe.parse(RECIPE.replace("1.0", "1.1"))), recipe.essence(recipe.parse(RECIPE)))
+
 
 KNOWN = {"TZ": "UTC", "PUID": "1000", "PGID": "1000"}
 COMPOSE = """
@@ -240,7 +292,7 @@ INDEX = {"apps": [{"id": "org.example.demo", "title": "Demo", "tagline": "A demo
 
 class FakeDocker:
     def __init__(self):
-        self.list, self.nets, self.down = [], [], False
+        self.list, self.nets, self.down, self.details, self.posted = [], [], False, {}, []
 
     def containers(self):
         if self.down:
@@ -248,7 +300,12 @@ class FakeDocker:
         return self.list
 
     def get(self, path):
+        if path.startswith("/containers/"):
+            return self.details[path.split("/")[2]]
         return self.nets if path == "/networks" else {"Arch": "amd64"}
+
+    def post(self, path):
+        self.posted.append(path)
 
 
 class StoreCase(unittest.TestCase):
@@ -257,6 +314,7 @@ class StoreCase(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.dir, self.calls, self.fail, self.gate = Path(tmp.name), [], None, threading.Event()
         self.gate.set()
+        self.files_used, self.fail_until, self.after = [], 99, lambda args: None
         self.files = {"/index.json": json.dumps(INDEX).encode(),
                       "/index.de_DE.json": b'{"apps": [{"id": "org.example.demo", "tagline": "Eine Demo"}]}',
                       "/apps/org.example.demo/docker-compose.yml": RECIPE.encode(),
@@ -268,6 +326,7 @@ class StoreCase(unittest.TestCase):
         cfg["store"].update(enabled=True, password="correct horse")
         cfg["sources"]["docker"]["hosts"] = [{"ip": "10.0.0.2", "endpoint": "tcp://docker-proxy:2375"}]
         self.store = Store(cfg, lambda m: None, Catalogue(str(self.dir / "cache"), self.fetch), self.run_, self.docker)
+        self.store.steady, self.store.patience, self.store.pause = .03, .1, .01
 
     def fetch(self, path):
         if path not in self.files:
@@ -277,7 +336,9 @@ class StoreCase(unittest.TestCase):
     def run_(self, args, env, on_line):
         self.gate.wait(5)
         self.calls.append((args[4], env))
-        if args[4] == self.fail:
+        self.files_used.append((args[4], Path(args[3]).name, yaml.safe_load(Path(args[3]).read_text("utf8"))))
+        self.after(args)
+        if args[4] == self.fail and len(self.calls) <= self.fail_until:
             on_line("no space left on device")
             return 1
         return 0
@@ -436,6 +497,158 @@ class OwnContainers(StoreCase):
         self.assertEqual(self.wait()["state"], "done")
 
 
+class Update(StoreCase):
+    def setUp(self):
+        super().setUp()
+        self.store.install(self.req(ports={"web/0": "9000"}, folders={"web/0": "/mnt/big"}))
+        self.wait()
+        self.calls.clear()
+        self.files_used.clear()
+        self.containers("running")
+
+    def containers(self, state, code=0, restarts=0):
+        self.docker.list = [{"Id": "c1", "Names": ["/demo"], "State": state, "Ports": [{"PublicPort": 9000, "Type": "tcp"}],
+                             "Labels": {"com.docker.compose.project": "rackglow-demo"}}]
+        self.docker.details["c1"] = {"Name": "/demo", "Image": "sha256:old", "Config": {"Image": "demo/web:1.0"}, "RestartCount": restarts,
+                                     "State": {"Status": state, "ExitCode": code}}
+
+    def publish(self, text=RECIPE.replace("web:1.0", "web:2.0"), hash_="h2"):
+        app = {**INDEX["apps"][0], "content_hash": hash_, "version": "2.0"}
+        self.files["/index.json"] = json.dumps({"apps": [app]}).encode()
+        self.files["/apps/org.example.demo/docker-compose.yml"] = text.encode()
+        self.store.catalogue.loaded.clear()
+
+    def update(self, **kw):
+        self.store.update({"name": "demo", "hash": "h2", **kw})
+        return self.wait()
+
+    def installed(self):
+        return yaml.safe_load((self.dir / "store/apps/demo/docker-compose.yml").read_text("utf8"))["services"]["web"]
+
+    def seen(self):
+        self.store.look()
+        return self.store.status()["apps"][0]["update"]
+
+    def test_only_shown_when_the_recipe_really_changed(self):
+        self.assertIsNone(self.seen())
+        self.publish(RECIPE + "\n# comment\n", "rebuilt")
+        self.assertIsNone(self.seen())
+        self.assertIsNone(self.store.app("org.example.demo", "")["update"])
+        self.code("latest", self.store.update, {"name": "demo", "hash": "rebuilt"})
+        self.publish()
+        self.assertEqual(self.seen(), {"from": "", "to": "2.0"})
+        self.assertEqual(self.store.app("org.example.demo", "")["update"], {"from": "", "to": "2.0", "risks": [], "lost": []})
+        self.update()
+        self.assertIsNone(self.seen())
+
+    def test_apps_the_catalogue_does_not_know_are_skipped(self):
+        self.publish()
+        for i in ("own:demo", "org.example.gone"):
+            record = self.dir / "store/apps/demo/app.json"
+            record.write_text(json.dumps({**json.loads(record.read_text("utf8")), "id": i}), "utf8")
+            self.assertIsNone(self.seen())
+            self.code("unknown", self.store.update, {"name": "demo", "hash": "h2"})
+
+    def test_catalogue_down_is_not_an_error(self):
+        self.store.catalogue.fetch = lambda p: (_ for _ in ()).throw(OSError("down"))
+        self.store.catalogue.loaded.clear()
+        self.assertIsNone(self.seen())
+
+    def test_installed_before_recipes_were_kept(self):
+        record = self.dir / "store/apps/demo/app.json"
+        old = json.loads(record.read_text("utf8"))
+        del old["recipe"]
+        record.write_text(json.dumps(old), "utf8")
+        self.assertIsNone(self.seen())
+        self.publish()
+        self.assertEqual(self.seen()["to"], "2.0")
+        self.assertEqual(self.update()["state"], "done")
+        self.assertEqual((self.installed()["ports"][0]["published"], self.installed()["volumes"][0]["source"]), ("9000", "/mnt/big"))
+
+    def test_update_downloads_first_and_keeps_the_users_values(self):
+        self.publish()
+        self.after = lambda args: args[4] == "pull" and self.assertEqual(self.installed()["image"], "demo/web:1.0")
+        job = self.update()
+        self.assertEqual((job["state"], job["error"]), ("done", ""))
+        self.assertEqual([(c, d["services"]["web"]["image"]) for c, _, d in self.files_used], [("pull", "demo/web:2.0"), ("up", "demo/web:2.0")])
+        web_ = self.installed()
+        self.assertEqual((web_["image"], web_["ports"][0]["published"], web_["volumes"][0]["source"]), ("demo/web:2.0", "9000", "/mnt/big"))
+        self.assertEqual(sorted(p.name for p in (self.dir / "store/apps/demo").iterdir()), ["app.json", "docker-compose.yml"])
+        self.assertEqual(self.store.status()["apps"][0]["web"]["port"], "9000")
+
+    def test_failed_download_leaves_the_old_version_running(self):
+        self.publish()
+        self.fail = "pull"
+        job = self.update()
+        self.assertEqual((job["state"], job["old"], job["error"]), ("failed", "kept", "no space left on device"))
+        self.assertEqual(([c[0] for c in self.calls], self.installed()["image"]), (["pull"], "demo/web:1.0"))
+        # a tag like :latest may already point to the new image: the next start would take that one
+        self.assertEqual(self.docker.posted, ["/images/sha256:old/tag?repo=demo%2Fweb&tag=1.0"])
+        self.assertEqual(self.seen()["to"], "2.0")
+
+    def test_failed_start_brings_the_old_version_back(self):
+        self.publish()
+        self.fail, self.fail_until = "up", 2
+        job = self.update()
+        self.assertEqual((job["state"], job["old"], job["error"]), ("failed", "restored", "no space left on device"))
+        self.assertEqual([(c, d["services"]["web"]["image"]) for c, _, d in self.files_used][1:], [("up", "demo/web:2.0"), ("up", "demo/web:1.0")])
+        self.assertEqual((self.installed()["image"], len(self.docker.posted)), ("demo/web:1.0", 1))
+
+    def test_a_service_under_a_new_name_can_have_the_old_containers_name_and_port(self):
+        # compose only removes what's left over after it has created the new container, which is too late
+        self.publish(RECIPE.replace("  web:\n", "  app:\n").replace("main: web", "main: app"))
+        orders = []
+        self.after = lambda args: orders.append([Path(args[3]).name, *args[4:]])
+        self.fail, self.fail_until = "up", 3
+        self.assertEqual(self.update()["old"], "restored")
+        up = ["up", "-d", "--remove-orphans"]
+        self.assertEqual(orders[1:], [["docker-compose.yml", "rm", "-s", "-f", "web"], ["update.yml", *up],
+                                      ["update.yml", "rm", "-s", "-f", "app"], ["docker-compose.yml", *up]])
+
+    def test_a_version_that_keeps_crashing_is_taken_back(self):
+        self.publish()
+        self.after = lambda args: args[4] == "up" and self.containers("restarting", 1, 3)
+        job = self.update()
+        self.assertEqual((job["state"], job["old"], [c[0] for c in self.calls]), ("failed", "restored", ["pull", "up", "up"]))
+        self.assertIn("demo", job["error"])
+
+    def test_a_helper_that_ran_once_is_no_crash(self):
+        self.publish()
+        self.after = lambda args: args[4] == "up" and self.containers("exited", 0)
+        self.assertEqual(self.update()["state"], "done")
+
+    def test_says_so_when_the_old_version_does_not_come_back_either(self):
+        self.publish()
+        self.fail = "up"
+        self.assertEqual(self.update()["old"], "broken")
+
+    def test_a_stopped_app_stays_stopped(self):
+        self.containers("exited", 137)
+        self.publish()
+        self.assertEqual(self.update()["state"], "done")
+        self.assertEqual([c[0] for c in self.calls], ["pull", "create"])
+
+    def test_refused_before_anything_happens(self):
+        self.publish()
+        self.code("changed", self.store.update, {"name": "demo", "hash": "h1"})
+        self.code("unknown", self.store.update, {"name": "../x", "hash": "h2"})
+        self.publish(RECIPE.replace("- 22:22", "- 22:22\n      - 7000:7000"), "h3")
+        self.docker.list.append({"Names": ["/x"], "Ports": [{"PublicPort": 7000, "Type": "tcp"}]})
+        self.code("port_busy", self.store.update, {"name": "demo", "hash": "h3"})
+        self.publish(RECIPE.replace("container_name: demo", "container_name: x"), "h4")
+        self.code("container", self.store.update, {"name": "demo", "hash": "h4"})
+        self.publish(RECIPE + "networks: {n: {name: shared}}\n", "h5")
+        self.docker.nets = [{"Name": "shared", "Labels": {"com.docker.compose.project": "other"}}]
+        self.code("network", self.store.update, {"name": "demo", "hash": "h5"})
+        self.assertEqual(self.calls, [])
+        self.docker.nets[0]["Labels"]["com.docker.compose.project"] = "rackglow-demo"
+        self.assertEqual(self.update(hash="h5")["state"], "done")
+
+    def test_new_rights_are_named(self):
+        self.publish(RECIPE.replace("image: demo/web:1.0", "image: demo/web:2.0\n    privileged: true"))
+        self.assertEqual(self.store.app("org.example.demo", "")["update"]["risks"], [["privileged", ""]])
+
+
 class Http(StoreCase):
     def setUp(self):
         super().setUp()
@@ -456,11 +669,13 @@ class Http(StoreCase):
                 return e.code, e.read(), e.headers
 
     def test_every_change_needs_the_password(self):
-        for what in ("install", "create", "start", "stop", "remove"):
+        for what in ("install", "update", "create", "start", "stop", "remove"):
+            self.store.failed.clear()
             self.assertEqual(self.call(f"/api/store/{what}", self.req(name="demo"))[0], 403)
         self.store.failed.clear()
         self.assertEqual(self.call("/api/store/install", self.req(password="correct horse"), "text/plain")[0], 409)
         self.assertEqual(self.calls, [])
+        self.store.failed.clear()
         self.assertEqual(self.call("/api/store/install", self.req(password="correct horse"))[0], 200)
         self.wait()
 

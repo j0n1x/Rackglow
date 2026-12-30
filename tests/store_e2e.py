@@ -1,4 +1,4 @@
-"""Installs, stops, starts and removes a real app and an own container through the running stack, the way the page does it.
+"""Installs, updates, stops, starts and removes a real app and an own container through the running stack, the way the page does it.
 
 Not one of the unit tests: it needs Docker, the internet and the stack from docker-compose.yml with the
 store switched on. CI runs it. Set STORE_PASSWORD, or have it in .env.
@@ -128,6 +128,22 @@ def main():
         change("install", **order)
         until("the app answers on the port that was asked for", 90, answers)
         expect("it runs", state(), "running")
+
+        # an update: pretend the app was installed from an older recipe
+        docker("exec", "homelab-map", "python", "-c", f"""
+import json
+path = "/data/store/apps/{NAME}/app.json"
+record = json.load(open(path))
+record.update(version="0.0.1", recipe=record["recipe"].replace("image:", "init: true\\n    image:", 1))
+json.dump(record, open(path, "w"))""")
+        before = docker("inspect", NAME, "--format", "{{json .Mounts}}")
+        update = call(f"app?id={APP}")[1]["update"]
+        expect("the update is offered", update and update["from"], "0.0.1")
+        change("update", name=NAME, hash=app["hash"])
+        until("it answers on the same port after the update", 90, answers)
+        expect("its folders are the same", docker("inspect", NAME, "--format", "{{json .Mounts}}"), before)
+        expect("and it is up to date", call(f"app?id={APP}")[1]["update"], None)
+
         change("stop", name=NAME)
         expect("it is stopped", state(), "stopped")
         change("start", name=NAME)

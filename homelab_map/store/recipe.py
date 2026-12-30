@@ -319,6 +319,98 @@ def build(doc, app_id, title, ports=None, folders=None, env=None, folder=ROOT, k
     return text, {"port": web, "scheme": scheme, "path": path, "ports": sorted(used)}
 
 
+def essence(doc):
+    """What decides whether a recipe is a new version: everything but the store's own texts. The catalogue's
+    content_hash can't tell, it changes for nearly every app whenever the catalogue is built."""
+    def plain(v):
+        if isinstance(v, dict):
+            return {str(k): plain(x) for k, x in v.items() if k != "x-casaos"}
+        return [plain(x) for x in v] if isinstance(v, list) else str(v)
+    return plain({k: v for k, v in doc.items() if k != "version"})
+
+
+def images(doc):
+    return {name: str(s.get("image")) for name, s in doc["services"].items()}
+
+
+def _renamed(new, old):
+    """{service: what it was called before}: the same name, else the same container name, else the same image."""
+    out = {n: n for n in new["services"] if n in old["services"]}
+    repo = lambda image: re.sub(r"(@.*|:[^/:]*)$", "", str(image))
+    for same in (lambda a, b: a.get("container_name") and a.get("container_name") == b.get("container_name"),
+                 lambda a, b: repo(a.get("image")) == repo(b.get("image"))):
+        for n, svc in new["services"].items():
+            found = [o for o, was in old["services"].items() if o not in out.values() and same(svc, was)]
+            if n not in out and found:
+                out[n] = found[0]
+    return out
+
+
+def _named(doc):
+    """Names of the volumes in use: data that isn't in a folder."""
+    for svc in doc["services"].values():
+        for v in svc.get("volumes") or []:
+            source = v.get("source") if isinstance(v, dict) else str(v).partition(":")[0] if ":" in str(v) else ""
+            if source in (doc.get("volumes") or {}):
+                yield source
+
+
+def carry(new, old, installed):
+    """An update: the values the app runs with, for the new recipe. `old` is the recipe it was installed from,
+    `installed` what build() made of it (services, ports and mounts are in the same order in both).
+
+    Returns (ports, folders, lost): the first two for build(), and what the user would miss: [[kind, value]].
+    Environment variables are changed in `new` itself, since they are written the way compose reads them.
+    Everything keeps its present value, not only what the user typed: a changed default for a password
+    or a folder would lock the app out of the data it already has."""
+    was, lost = _renamed(new, old), []
+
+    # ports: the same port in the container, else the same default. Each one is given away once.
+    now = {(s, i): pub for s, i, pub, _, _ in _ports(installed)}
+    left = [(s, tgt, proto, pub, now.get((s, i), pub)) for s, i, pub, tgt, proto in _ports(old)]
+    wanted, ports = [(f"{s}/{i}", was.get(s), tgt, proto, pub) for s, i, pub, tgt, proto in _ports(new)], {}
+    for same in (lambda o, w: (o[0], o[1], o[2], o[3]) == w[1:], lambda o, w: (o[0], o[1], o[2]) == w[1:4],
+                 lambda o, w: (o[2], o[3]) == w[3:]):
+        for w in wanted:
+            hit = next((o for o in left if w[0] not in ports and same(o, w) and len(expand(o[4])) == len(expand(w[4]))), None)
+            if hit:
+                left.remove(hit)
+                ports[w[0]] = hit[4]
+    lost += [["port", o[4]] for o in left if o[3] != o[4]]
+
+    # folders: the same path in the container, else the same default. Two services may share one.
+    now = {(s, i): src for s, i, src, _ in _binds(installed)}
+    had = [(s, tgt, src, now.get((s, i), src)) for s, i, src, tgt in _binds(old)]
+    folders = {}
+    for s, i, src, tgt in _binds(new):
+        if _inside(src, ROOT):
+            hit = next((o for o in had if o[:2] == (was.get(s), tgt)), None) or next((o for o in had if o[2] == src), None)
+            if hit:
+                folders[f"{s}/{i}"] = hit[3]
+    used = set(folders.values()) | {src for _, _, src, _ in _binds(new)}
+    lost += [["folder", o[3]] for o in had if o[3] not in used and (_inside(o[2], ROOT) or o[2] != o[3])]
+    lost += [["folder", v] for v in _named(installed) if v not in set(_named(new))]
+
+    # settings
+    now, default = ({(s, k): v for s, k, v in _env(d)} for d in (installed, old))
+    gone = set(old["services"]) - set(new["services"])
+    names = re.compile(r"(?<![\w-])(" + "|".join(map(re.escape, gone)) + r")(?![\w-])") if gone else None
+    kept = set()
+    for s, svc in new["services"].items():
+        env, changed = {}, False
+        for n, k, v in _env({"services": {s: svc}}):
+            key = was.get(n), k
+            kept.add(key)
+            # the address of a service that's called something else now has to follow it
+            stale = names and now.get(key) == default.get(key) and names.search(now.get(key, ""))
+            env[k] = now[key] if key in now and not stale else v
+            changed = changed or env[k] != v
+        if changed:
+            svc["environment"] = env
+    lost += [["env", k] for (s, k), v in now.items() if (s, k) not in kept and v != default.get((s, k))]
+    return ports, folders, [v for i, v in enumerate(lost) if v not in lost[:i]]
+
+
 def project(name):
     """Store apps get compose projects of their own, so they can never take over a stack that's already there."""
     return f"rackglow-{name}"

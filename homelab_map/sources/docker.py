@@ -74,17 +74,24 @@ class DockerClient:
             return http.client.HTTPSConnection(u.hostname, u.port or 2376, timeout=10)
         raise ValueError(f"unsupported Docker endpoint {self.endpoint}")
 
-    def get(self, path):
+    def _ask(self, method, path):
         conn = self._conn()
         try:
-            conn.request("GET", path)
+            conn.request(method, path)
             resp = conn.getresponse()
             body = resp.read()
-            if resp.status != 200:
+            if resp.status not in (200, 201, 204):
                 raise RuntimeError(f"Docker API {path}: HTTP {resp.status} {body[:200]!r}")
-            return json.loads(body)
+            return body
         finally:
             conn.close()
+
+    def get(self, path):
+        return json.loads(self._ask("GET", path))
+
+    def post(self, path):
+        """Only the app store changes anything, through its own proxy."""
+        self._ask("POST", path)
 
     def containers(self):
         return self.get("/containers/json?all=1")
