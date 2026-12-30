@@ -104,7 +104,7 @@ class Recipe(unittest.TestCase):
                 'volumes: [{type: bind, source: x/../../../etc, target: /h}]', 'volumes: ["./x:/h"]', 'volumes: ["~/x:/h"]',
                 "volumes: [{type: image, source: x, target: /h}]",
                 # another container's network is how the Docker write proxy is reached
-                'network_mode: "container:homelab-map"', 'pid: "container:homelab-map"', 'ipc: "container:homelab-map"',
+                'network_mode: "container:homelab-map"', 'network_mode: homelab-map_store', 'pid: "container:homelab-map"', 'ipc: "container:homelab-map"',
                 # compose reads this file where it runs, which is the map's container
                 'security_opt: ["seccomp:/config/config.yaml"]', 'security_opt: [seccomp=/data/x.json]'):
             self.code("recipe", recipe.parse, service % extra)
@@ -114,7 +114,7 @@ class Recipe(unittest.TestCase):
                       "volumes: {v: {external: true}}", "volumes: {v: {name: other_db}}"):
             self.code("recipe", recipe.parse, base + extra)
         for fine in ('user: "$PUID:${PGID}"', "security_opt: [seccomp:unconfined, no-new-privileges:true]",
-                     'environment: {A: "${B:-c}"}', "network_mode: bridge"):
+                     'environment: {A: "${B:-c}"}', "network_mode: bridge", "network_mode: host", 'network_mode: "service:a"'):
             recipe.parse(service % fine)
 
     def test_recipes_cannot_set_the_maps_own_labels(self):
