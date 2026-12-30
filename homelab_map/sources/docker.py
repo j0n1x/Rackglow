@@ -196,7 +196,8 @@ def apply(graph, cfg, ccfg, data_dir, describe_cache):
             url = ""
             if node.ip and re.match(r"^:\d+$", port) and {"homelab-map.scheme", "homelab-map.path"} & set(c["labels"]):
                 scheme = "https" if c["labels"].get("homelab-map.scheme") == "https" else "http"
-                url = f"{scheme}://{node.ip}{port}/{c['labels'].get('homelab-map.path', '').lstrip('/')}"
+                host = f"[{node.ip}]" if ":" in node.ip else node.ip
+                url = f"{scheme}://{host}{port}/{c['labels'].get('homelab-map.path', '').lstrip('/')}"
             graph.add(Node(f"ctr:{node.id}:{c['name']}", display_name(c, ccfg["names"]), "container",
                            parent=node.id, port=port, state="running" if c["state"] == "running" else "stopped",
                            lane_kind="group", source="docker", url=url,

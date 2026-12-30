@@ -100,6 +100,9 @@ class Recipe(unittest.TestCase):
                 # compose fills these in only after the risks were worked out
                 'network_mode: "${X:-host}"', 'volumes: [{type: "${X:-bind}", source: /etc, target: /h}]',
                 'volumes: ["/DATA/${X:-../etc}:/h"]', 'volumes: ["/DATA/.$X./etc:/h"]', 'privileged: "$X"',
+                # $AppID is the recipe's own name, so it can be any word
+                "pid: $AppID", 'network_mode: "container:${AppID}"', "network_mode: $AppID", "uts: $AppID",
+                "runtime: evil",
                 # relative to the compose file, so they end up anywhere
                 'volumes: [{type: bind, source: x/../../../etc, target: /h}]', 'volumes: ["./x:/h"]', 'volumes: ["~/x:/h"]',
                 "volumes: [{type: image, source: x, target: /h}]",
@@ -111,7 +114,8 @@ class Recipe(unittest.TestCase):
         base = service % "networks: [n]"
         for extra in ("networks: {n: {external: true, name: rackglow_store}}", "networks: {n: {driver: macvlan}}",
                       "networks: {n: {driver_opts: {parent: eth0}}}", 'networks: {n: {name: "${X:-rackglow_store}"}}',
-                      "volumes: {v: {external: true}}", "volumes: {v: {name: other_db}}"):
+                      "volumes: {v: {external: true}}", "volumes: {v: {name: other_db}}",
+                      "networks: {n: {name: $TZ}}", "networks: {n: {name: $AppID}}", "volumes: {v: {driver: plugin}}"):
             self.code("recipe", recipe.parse, base + extra)
         for fine in ('user: "$PUID:${PGID}"', "security_opt: [seccomp:unconfined, no-new-privileges:true]",
                      'environment: {A: "${B:-c}"}', "network_mode: bridge", "network_mode: host", 'network_mode: "service:a"'):
@@ -120,6 +124,11 @@ class Recipe(unittest.TestCase):
     def test_recipes_cannot_set_the_maps_own_labels(self):
         doc, _ = build("name: a\nservices: {a: {image: x}, b: {image: x, labels: [homelab-map.hide=true, rackglow.main=1, a.b=c]}}")
         self.assertEqual(doc["services"]["b"]["labels"], {"a.b": "c", "rackglow.app": "org.example.demo"})
+
+    def test_graphics_cards_count_as_a_device(self):
+        for extra in ("gpus: all", "runtime: nvidia", "deploy: {resources: {reservations: {devices: [{driver: nvidia, capabilities: [gpu]}]}}}"):
+            doc = recipe.parse("name: a\nservices: {a: {image: x, %s}}" % extra)
+            self.assertEqual(recipe.risks(doc), [["device", "GPU"]])
 
     def test_far_reaching_rights_are_listed(self):
         doc = recipe.parse("""
@@ -313,6 +322,7 @@ class StoreCase(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.dir, self.calls, self.fail, self.gate = Path(tmp.name), [], None, threading.Event()
+        self.stuck = False
         self.gate.set()
         self.files_used, self.fail_until, self.after = [], 99, lambda args: None
         self.files = {"/index.json": json.dumps(INDEX).encode(),
@@ -327,6 +337,7 @@ class StoreCase(unittest.TestCase):
         cfg["sources"]["docker"]["hosts"] = [{"ip": "10.0.0.2", "endpoint": "tcp://docker-proxy:2375"}]
         self.store = Store(cfg, lambda m: None, Catalogue(str(self.dir / "cache"), self.fetch), self.run_, self.docker)
         self.store.steady, self.store.patience, self.store.pause = .03, .1, .01
+        self.store.looked = time.time()  # no looking for updates in the background, unless a test wants it
 
     def fetch(self, path):
         if path not in self.files:
@@ -340,6 +351,9 @@ class StoreCase(unittest.TestCase):
         self.after(args)
         if args[4] == self.fail and len(self.calls) <= self.fail_until:
             on_line("no space left on device")
+            return 1
+        if args[4] == "down" and self.stuck:
+            on_line("still in use")
             return 1
         return 0
 
@@ -381,10 +395,11 @@ class Service(StoreCase):
     def test_compose_never_sees_the_maps_own_secrets(self):
         import os
         from unittest import mock
-        with mock.patch.dict(os.environ, {"UNIFI_PASS": "hunter2", "COMPOSE_PROFILES": "store"}):
+        with mock.patch.dict(os.environ, {"UNIFI_PASS": "hunter2", "COMPOSE_PROFILES": "store", "DOCKER_CONFIG": "/logins"}):
             self.store.install(self.req())
             self.wait()
         self.assertEqual(set(self.calls[0][1]), {"PATH", "HOME", "DOCKER_CONFIG", "DOCKER_HOST", "AppID", "TZ", "PUID", "PGID"})
+        self.assertNotEqual(self.calls[0][1]["DOCKER_CONFIG"], "/logins")
 
     def test_a_failed_install_leaves_nothing_behind_and_says_why(self):
         self.fail = "up"
@@ -393,7 +408,27 @@ class Service(StoreCase):
         self.assertEqual((job["state"], job["error"]), ("failed", "no space left on device"))
         self.assertEqual(([c[0] for c in self.calls], self.store.status()["apps"]), (["pull", "up", "down"], []))
 
+    def test_what_could_not_be_cleaned_up_can_still_be_removed(self):
+        self.fail, self.stuck = "up", True
+        self.store.install(self.req())
+        self.assertIn("still in use", self.wait()["error"])
+        self.assertEqual([a["name"] for a in self.store.status()["apps"]], ["demo"])
+        self.stuck = False
+        self.store.change("remove", {"name": "demo"})
+        self.wait()
+        self.assertEqual(self.store.status()["apps"], [])
+
+    def test_state_is_that_of_the_main_container(self):
+        self.store.install(self.req())
+        self.wait()
+        project = {"com.docker.compose.project": "rackglow-demo"}
+        self.docker.list = [{"State": "running", "Labels": project},
+                            {"State": "exited", "Labels": {**project, "rackglow.main": "true"}}]
+        self.assertEqual(self.store.status()["apps"][0]["state"], "stopped")
+
     def test_existing_containers_and_ports_are_left_alone(self):
+        self.docker.list = [{"Names": ["/x"], "Labels": {"com.docker.compose.project": "rackglow-demo"}}]
+        self.code("container", self.store.install, self.req())
         self.docker.list = [{"Names": ["/demo"], "Ports": []}]
         self.code("container", self.store.install, self.req())
         self.docker.list = [{"Names": ["/x"], "Ports": [{"PublicPort": 8097, "Type": "tcp"}]}]
@@ -540,6 +575,17 @@ class Update(StoreCase):
         self.assertEqual(self.store.app("org.example.demo", "")["update"], {"from": "", "to": "2.0", "risks": [], "lost": []})
         self.update()
         self.assertIsNone(self.seen())
+
+    def test_looks_for_updates_in_the_background_when_the_page_asks(self):
+        self.publish()
+        self.assertIsNone(self.store.status()["apps"][0]["update"])
+        self.store.looked = 0
+        self.store.status()
+        for _ in range(200):
+            if self.store.updates:
+                break
+            time.sleep(.01)
+        self.assertEqual(self.store.status()["apps"][0]["update"]["to"], "2.0")
 
     def test_apps_the_catalogue_does_not_know_are_skipped(self):
         self.publish()
@@ -739,6 +785,10 @@ class OnTheMap(unittest.TestCase):
             docker.apply(g, {"hosts": [{"ip": "10.0.0.2", "endpoint": "tcp://x:1"}]}, cfg["containers"], d, {})
         n = next(n for n in g.nodes.values() if n.kind == "container")
         self.assertEqual((n.name, n.port, n.url), ("MariaDB", ":9000", "https://10.0.0.2:9000/admin"))
+        g = Graph()
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(docker, "DockerClient", Client):
+            docker.apply(g, {"hosts": [{"ip": "fd00::2", "endpoint": "tcp://x:1"}]}, cfg["containers"], d, {})
+        self.assertIn("https://[fd00::2]:9000/admin", [n.url for n in g.nodes.values()])
 
 
 if __name__ == "__main__":

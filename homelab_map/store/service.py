@@ -160,12 +160,14 @@ class Store:
             containers = self._containers()
         except RecipeError as e:
             problem = {"error": e.code, "detail": e.detail}
-        states = collections.defaultdict(list)
+        states, main = collections.defaultdict(list), collections.defaultdict(list)
         for c in containers:
-            states[_project(c)].append(c.get("State"))
+            labels = c.get("Labels") or {}
+            for group in [states] + [main] * ("rackglow.main" in labels):
+                group[labels.get("com.docker.compose.project")].append(c.get("State"))
         apps = []
         for name, r in self._records().items():
-            found = states[recipe.project(name)]
+            found = main.get(recipe.project(name)) or states[recipe.project(name)]
             state = "unknown" if problem else next((s for s in ("restarting", "running") if s in found), "stopped")
             apps.append({"name": name, "id": r["id"], "title": r["title"], "web": r["web"], "state": state,
                          "own": bool(r.get("own")), "images": r.get("images") or [],
@@ -256,16 +258,15 @@ class Store:
 
     def _put(self, action, name, record, text, web, wanted, networks):
         """Write the files of a new app and start it, unless it would get in the way of something."""
-        containers = self._containers()
-        joined = networks & self._networks() if networks else None
         with self.lock:
             self._idle()
+            containers = self._containers()
+            joined = networks & self._networks() if networks else None
             if name in self._records():
                 raise RecipeError("installed", self._records()[name]["title"])
-            labels = [c.get("Labels") or {} for c in containers]
-            if any(l.get("com.docker.compose.project") == recipe.project(name) and l.get("rackglow.app") != record["id"]
-                   for l in labels):  # someone else's stack that happens to have this name
-                raise RecipeError("container", recipe.project(name))
+            for c in containers:
+                if _project(c) == recipe.project(name):
+                    raise RecipeError("container", (c.get("Names") or [recipe.project(name)])[0].lstrip("/"))
             self._clash(containers, wanted, web.pop("ports"), joined)
             folder = os.path.join(self.dir, "apps", name)
             write(os.path.join(folder, "docker-compose.yml"), text.encode())
@@ -301,10 +302,10 @@ class Store:
         ports, folders, _, _ = self._plan(name, record, doc)
         wanted, networks = set(recipe.container_names(doc)), set(recipe.network_names(doc))
         text, web = recipe.build(doc, app["id"], record["title"], ports, folders, None, self.folder)
-        others = [c for c in self._containers() if _project(c) != recipe.project(name)]
-        joined = networks & self._networks(recipe.project(name)) if networks else None
         with self.lock:
             self._idle()
+            others = [c for c in self._containers() if _project(c) != recipe.project(name)]
+            joined = networks & self._networks(recipe.project(name)) if networks else None
             if self._records().get(name) != record:
                 raise RecipeError("changed")
             self._clash(others, wanted, web.pop("ports"), joined)
@@ -340,8 +341,11 @@ class Store:
                 pull = ["pull"] if job["action"] == "install" else ["pull", "--policy", "missing"]
                 error = self._compose(job, "pull", *pull) or self._compose(job, "up", "up", "-d")
                 if error:  # leave nothing half-installed behind; its folders stay
-                    self._compose({}, "", "down")
-                    shutil.rmtree(folder, ignore_errors=True)
+                    left = self._compose({}, "", "down")
+                    if left:  # stays in the list, so it can be removed there
+                        error += "\n" + left
+                    else:
+                        shutil.rmtree(folder, ignore_errors=True)
             elif job["action"] == "update":
                 error = self._update(job, folder, record)
             elif job["action"] == "start":
@@ -470,7 +474,7 @@ class Store:
     def _env(self, name):
         home = os.path.join(self.dir, "docker")
         os.makedirs(home, exist_ok=True)
-        return {"PATH": os.environ.get("PATH", ""), "HOME": home, "DOCKER_CONFIG": os.environ.get("DOCKER_CONFIG", home),
+        return {"PATH": os.environ.get("PATH", ""), "HOME": home, "DOCKER_CONFIG": home,
                 "DOCKER_HOST": self.cfg["endpoint"], "AppID": name, "TZ": os.environ.get("TZ") or "UTC",
                 "PUID": str(self.cfg["puid"]), "PGID": str(self.cfg["pgid"])}
 
