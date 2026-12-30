@@ -44,3 +44,14 @@ dialog::backdrop{background:#0008}
 #ask .bad{color:var(--stop);margin-top:8px}#ask footer{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
 @media(max-width:640px){#store{width:100vw;height:100dvh;border:0;border-radius:0}#store input,#ask input{font-size:16px}#store header{padding-left:14px}#s-body{padding:6px 14px 24px}#s-shots img{height:150px}.row{grid-template-columns:1fr}.row em{grid-column:1}#s-act{width:100%}}
 @media(prefers-reduced-motion:reduce){#s-job u::after{animation:none!important;transition:none}}
+
+/* a container of your own */
+#s-new span{margin-left:-1px}.cube{display:grid;place-items:center;color:var(--flow)}.cube svg{width:56%;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.switch{display:flex;gap:4px;margin:8px 0 18px}.switch button{color:var(--dim)}#store .switch button[aria-pressed=true]{background:var(--edge);color:var(--tx);font-weight:600}
+#s-app .note{color:var(--dim);font-size:13px;margin-bottom:10px;overflow-wrap:anywhere}
+.many{display:grid;grid-template-columns:1fr auto 1fr auto;gap:8px;align-items:center;margin-bottom:8px}.many.ports{grid-template-columns:1fr auto 1fr auto auto}.many i{font-style:normal;color:var(--dim)}.many button{justify-content:center;font-size:18px;width:40px;padding:0}
+#store textarea,#store select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--edge);border-radius:9px;min-height:40px;padding:0 8px}
+#store textarea{display:block;width:100%;min-height:min(420px,50dvh);padding:12px;margin:14px 0 10px;resize:vertical;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre;overflow:auto}
+#store textarea:focus-visible,#store select:focus-visible{outline:2px solid var(--flow);outline-offset:1px}
+#store ::placeholder{color:var(--dim);opacity:.75}#s-foot{margin-top:26px;display:flex;justify-content:flex-end}
+@media(max-width:640px){#s-new span{display:none}#s-new{padding:0;width:40px;justify-content:center;font-size:20px;flex:none}#store header input{width:40vw}#store textarea,#store select{font-size:16px}.many{gap:6px}.many button{width:32px}#s-foot button{flex:1;justify-content:center}}

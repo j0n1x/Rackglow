@@ -31,10 +31,10 @@ ROOT = "/DATA"                              # where the catalogue puts everythin
 
 
 class RecipeError(Exception):
-    """`code` is shown translated by the page, `detail` as it is."""
-    def __init__(self, code, detail=""):
+    """`code` is shown translated by the page, `detail` as it is. `risks`: what has to be accepted first."""
+    def __init__(self, code, detail="", risks=None):
         super().__init__(f"{code}: {detail}" if detail else code)
-        self.code, self.detail = code, str(detail)
+        self.code, self.detail, self.risks = code, str(detail), risks
 
 
 class _Loader(yaml.SafeLoader):
@@ -56,7 +56,14 @@ class _Dumper(yaml.SafeDumper):
         return True
 
 
-def parse(text):
+def _reads_profile(opt):
+    """seccomp=<file> is read where compose runs, so in the map's container."""
+    kind, _, value = str(opt).replace(":", "=", 1).partition("=")
+    return "$" in str(opt) or kind.strip() == "seccomp" and value.strip() != "unconfined"
+
+
+def parse(text, name=None):
+    """`name` replaces the one in the file."""
     try:
         doc = yaml.load(text, _Loader)
     except (yaml.YAMLError, RecursionError) as e:
@@ -64,11 +71,14 @@ def parse(text):
     services = doc.get("services") if isinstance(doc, dict) else None
     if not isinstance(services, dict) or not services or not all(isinstance(s, dict) for s in services.values()):
         raise RecipeError("recipe", "no services")
+    if name:
+        doc["name"] = name
     if not NAME_RE.match(str(doc.get("name"))):
         raise RecipeError("recipe", "name")
     bad = [k for k in doc if k not in TOP and not str(k).startswith("x-")]
     bad += [f"{n}.{k}" for n, s in services.items() for k in s if k not in SERVICE]
     bad += [f"configs.{n}.{k}" for n, c in (doc.get("configs") or {}).items() for k in (c or {}) if k not in CONFIG]
+    bad += [f"{n}.security_opt" for n, s in services.items() if any(map(_reads_profile, s.get("security_opt") or []))]
     if bad:
         raise RecipeError("recipe", ", ".join(map(str, bad)))
     return doc
@@ -99,7 +109,9 @@ def _binds(doc):
                 if v.get("type", "bind") != "bind":
                     continue
             else:
-                source, _, target = _fill(v, doc).partition(":")
+                source, colon, target = _fill(v, doc).partition(":")
+                if not colon:
+                    continue  # only a path in the container: a nameless volume
                 target = target.split(":")[0]
             if source.startswith(("/", ".", "~", "$")):
                 yield name, i, source, target

@@ -16,7 +16,7 @@ import urllib.parse
 
 from ..config import redact
 from ..sources.docker import DockerClient
-from . import recipe
+from . import own, recipe
 from .catalogue import Catalogue, write
 from .recipe import RecipeError
 
@@ -103,8 +103,10 @@ class Store:
         for name, r in self._records().items():
             found = states[recipe.project(name)]
             state = "unknown" if problem else next((s for s in ("restarting", "running") if s in found), "stopped")
-            apps.append({"name": name, "id": r["id"], "title": r["title"], "web": r["web"], "state": state})
-        return {"apps": apps, "job": self.job, "host": self.host, "problem": problem}
+            apps.append({"name": name, "id": r["id"], "title": r["title"], "web": r["web"], "state": state,
+                         "own": bool(r.get("own")), "images": r.get("images") or []})
+        return {"apps": apps, "job": self.job, "host": self.host, "problem": problem,
+                "own": bool(self.cfg["own_containers"]), "folder": self.folder}
 
     def list(self, lang):
         keep = ("id", "title", "tagline", "category")
@@ -158,11 +160,38 @@ class Store:
         wanted = set(recipe.container_names(doc))
         text, web = recipe.build(doc, app["id"], title, _dict(req, "ports"), _dict(req, "folders"),
                                  _dict(req, "env"), self.folder)
+        self._put("install", name, {"id": app["id"], "title": title, "version": app.get("version")}, text, web, wanted)
+
+    def create(self, req):
+        """A container of the user's own, from the form or a compose file. Lives next to the store's apps."""
+        if not self.cfg["own_containers"]:
+            raise RecipeError("unknown", "create")
+        doc, title, risks = own.read(req, {k: v for k, v in self._env("").items() if k in ("TZ", "PUID", "PGID")}, self.folder)
+        accepted = req.get("accept") if isinstance(req.get("accept"), list) else []
+        if any(r not in accepted for r in risks):
+            raise RecipeError("risks", risks=risks)
+        name, wanted = doc["name"], set(recipe.container_names(doc))
+        images = [str(s.get("image") or "") for s in doc["services"].values()]
+        if not all(images):
+            raise RecipeError("image")
+        try:  # paths are kept as typed: nothing to move from /DATA here
+            text, web = recipe.build(doc, f"own:{name}", title)
+        except (AttributeError, KeyError, TypeError, ValueError, IndexError) as e:
+            raise RecipeError("recipe", e)
+        self._put("create", name, {"id": f"own:{name}", "title": title, "version": None, "own": True, "images": images},
+                  text, web, wanted)
+
+    def _put(self, action, name, record, text, web, wanted):
+        """Write the files of a new app and start it, unless it would get in the way of something."""
         containers = self._containers()
         with self.lock:
             self._idle()
             if name in self._records():
-                raise RecipeError("installed", title)
+                raise RecipeError("installed", self._records()[name]["title"])
+            labels = [c.get("Labels") or {} for c in containers]
+            if any(l.get("com.docker.compose.project") == recipe.project(name) and l.get("rackglow.app") != record["id"]
+                   for l in labels):  # someone else's stack that happens to have this name
+                raise RecipeError("container", recipe.project(name))
             for c in containers:
                 taken = wanted & {n.lstrip("/") for n in c.get("Names") or []}
                 if taken:
@@ -172,9 +201,8 @@ class Store:
                 raise RecipeError("port_busy", ", ".join(str(p) for p, _ in sorted(clash)))
             folder = os.path.join(self.dir, "apps", name)
             write(os.path.join(folder, "docker-compose.yml"), text.encode())
-            record = {"id": app["id"], "title": title, "version": app.get("version"), "web": web}
-            write(os.path.join(folder, "app.json"), json.dumps(record, ensure_ascii=False).encode())
-            self._start("install", name, title, app["id"])
+            write(os.path.join(folder, "app.json"), json.dumps({**record, "web": web}, ensure_ascii=False).encode())
+            self._start(action, name, record["title"], record["id"])
 
     def change(self, action, req):
         with self.lock:
@@ -199,8 +227,10 @@ class Store:
         name, folder = job["name"], os.path.join(self.dir, "apps", job["name"])
         error = ""
         try:
-            if job["action"] == "install":
-                error = self._compose(job, "pull", "pull") or self._compose(job, "up", "up", "-d")
+            if job["action"] in ("install", "create"):
+                # an own image may only exist on this machine: there, only fetch what's missing
+                pull = ["pull"] if job["action"] == "install" else ["pull", "--policy", "missing"]
+                error = self._compose(job, "pull", *pull) or self._compose(job, "up", "up", "-d")
                 if error:  # leave nothing half-installed behind; its folders stay
                     self._compose({}, "", "down")
                     shutil.rmtree(folder, ignore_errors=True)

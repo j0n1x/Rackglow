@@ -51,7 +51,7 @@ class _Quiet(http.server.SimpleHTTPRequestHandler):
             code, body = 200, answer(url.path[len(API):], query)
         except RecipeError as e:
             code = {"password": 403, "wait": 429, "unknown": 404}.get(e.code, 409)
-            body = {"error": e.code, "detail": e.detail}
+            body = {"error": e.code, "detail": e.detail, **({"risks": e.risks} if e.risks else {})}
         if body is None:
             return
         self._send(code, "application/json", json.dumps(body, ensure_ascii=False).encode())
@@ -93,11 +93,13 @@ class _Quiet(http.server.SimpleHTTPRequestHandler):
             raise RecipeError("request")
         if not isinstance(req, dict):
             raise RecipeError("request")
-        if what not in ("install", "start", "stop", "remove"):
+        if what not in ("install", "create", "start", "stop", "remove"):
             raise RecipeError("unknown", what)
         self.store.login(req.get("password", ""), self.client_address[0])
         if what == "install":
             self.store.install(req)
+        elif what == "create":
+            self.store.create(req)
         else:
             self.store.change(what, req)
         return self.store.status()

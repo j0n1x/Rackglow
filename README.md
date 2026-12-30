@@ -19,7 +19,7 @@ running and how busy it is, and highlights what has stopped.
 - **Arranges itself for your screen.** A tree on a computer, an indented list on a phone. Drag machines where you want them; your browser remembers
 - **Traces the way.** Point at a machine to light up its connection back to the internet; click a running one to use it right there in a pop-up (or see its details)
 - Dark and light, English and German, and it respects "reduce motion"
-- **App store** (off by default): install apps on this machine from the ZimaOS/CasaOS catalogue, with one click
+- **App store** (off by default): install apps on this machine from the ZimaOS/CasaOS catalogue, with one click, or start your own containers from a form or a compose file
 - **Demo mode** (button at the top): addresses, subnets and ports become placeholders, for screenshots and videos
 
 | Light | Phone |
@@ -90,6 +90,22 @@ machine. It goes through a second socket proxy that only the map can reach, and 
 password. The page itself is plain http, so anyone who can listen in on your network could read the password:
 put the map behind HTTPS if you don't trust everyone in it. Apps are made by others; ones that ask for
 far-reaching rights show a warning first. Many come with a default password: change it after installing.
+
+### Your own containers
+
+With `own_containers: true` under `store:`, the store also has a button for containers that aren't in the
+catalogue. Give it a name, then either
+
+- fill in the form: image, ports, folders and environment variables. A folder without a place on the machine
+  gets its own under `/DATA/AppData/<name>`; the container starts again by itself after a reboot; or
+- paste a compose file. Relative folders like `./data` go to `/DATA/AppData/<name>`. There is no `.env` file,
+  so put values in directly (`${PORT:-8080}` works, it uses the default). `build`, `env_file`, `secrets` and
+  other keys that read files next to the compose file are refused.
+
+You find them under "Installed", where you can start, stop and remove them; removing keeps their folders and
+volumes. Before something gets far-reaching rights, or attaches to a container, network or volume you already have,
+you see what it is and have to confirm. Not possible yet: changing a container after creating it (remove it and
+create it again, the data is still there), and managing containers that weren't created here.
 
 The catalogue comes from [CasaOS-AppStore](https://github.com/IceWhaleTech/CasaOS-AppStore) by IceWhale.
 rackglow isn't connected to them. Not possible yet: updating an app by click, other catalogues, other Docker hosts.

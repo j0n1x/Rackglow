@@ -15,7 +15,7 @@ from homelab_map.config import ConfigError, DEFAULTS
 from homelab_map.model import Graph
 from homelab_map.outputs import web
 from homelab_map.sources import docker
-from homelab_map.store import recipe
+from homelab_map.store import own, recipe
 from homelab_map.store.catalogue import Catalogue
 from homelab_map.store.recipe import RecipeError
 from homelab_map.store.service import Store
@@ -91,6 +91,9 @@ class Recipe(unittest.TestCase):
         base = "name: a\nservices: {a: {image: x}}\n"
         for extra in ("include: [/x.yml]", "secrets: {a: {file: /x}}", "configs: {a: {file: /x}}", "configs: {a: {environment: X}}"):
             self.code("recipe", recipe.parse, base + extra)
+        for opt in ("seccomp=/data/x.json", "seccomp:/data/x.json", "${X:-seccomp=/data/x.json}"):
+            self.code("recipe", recipe.parse, f"name: a\nservices: {{a: {{image: x, security_opt: ['{opt}']}}}}")
+        recipe.parse("name: a\nservices: {a: {image: x, security_opt: ['no-new-privileges:true', 'seccomp:unconfined']}}")
         for text in ("", "[]", "name: a", "name: ../a\nservices: {a: {image: x}}", "a: [", "name: a\nservices: {a: x}"):
             self.code("recipe", recipe.parse, text)
 
@@ -109,6 +112,92 @@ services:
 """)
         self.assertEqual([r[0] for r in recipe.risks(doc)],
                          ["privileged", "hostnet", "hostns", "cap", "device", "docker", "docker", "path"])
+
+
+KNOWN = {"TZ": "UTC", "PUID": "1000", "PGID": "1000"}
+COMPOSE = """
+services:
+  db:
+    image: postgres:17
+    volumes: [./db:/var/lib/postgresql/data, /scratch]
+  web:
+    image: ${IMAGE:-demo/web}:1.0
+    container_name: my-web
+    environment: {USER_ID: $PUID, PRICE: 5$$, ZONE: "${TZ:-Europe/Berlin}"}
+    ports: ["127.0.0.1:${PORT:-8088}:80"]
+    volumes:
+      - {type: bind, source: ./html, target: /html}
+      - cache:/cache
+volumes: {cache: }
+"""
+
+
+class Own(unittest.TestCase):
+    def read(self, compose=None, title="Mein Büro!", folder="/srv", **form):
+        return own.read({"title": title, **({"compose": compose} if compose is not None else {"form": form})}, KNOWN, folder)
+
+    def code(self, code, **kw):
+        with self.assertRaises(RecipeError) as e:
+            self.read(**kw)
+        self.assertEqual(e.exception.code, code, e.exception)
+        return e.exception.detail
+
+    def test_form_becomes_a_container(self):
+        doc, title, risks = self.read(
+            image="nginx:latest", ports=[{"port": "8088", "target": "80"}, {"target": "53", "proto": "udp"}],
+            folders=[{"target": "/config/"}, {"path": "/srv/media", "target": "/media"}], env=[{"name": "PW", "value": " a$b "}])
+        s = doc["services"]["mein-buero"]
+        self.assertEqual((title, doc["name"], s["container_name"], s["restart"], risks),
+                         ("Mein Büro!", "mein-buero", "mein-buero", "unless-stopped", []))
+        self.assertEqual((s["ports"], s["environment"]), (["8088:80/tcp", "53:53/udp"], {"PW": " a$$b "}))
+        self.assertEqual([v["source"] for v in s["volumes"]], ["/srv/AppData/mein-buero/config", "/srv/media"])
+
+    def test_bad_form_values_are_refused(self):
+        self.code("name", title=" ?! ", image="x")
+        for image in ("", "a b", "$X", "-v", "a\nb"):
+            self.code("image", image=image)
+        for port in ({"target": ""}, {"port": "70000", "target": "80"}, {"port": "80", "target": "x"}, {"port": "80-81", "target": "80"}):
+            self.code("port", image="x", ports=[port])
+        for folder in ({"target": "data"}, {"path": "data", "target": "/x"}, {"path": "/a/../b", "target": "/x"}, {"path": "/a:b", "target": "/x"}):
+            self.code("folder", image="x", folders=[folder])
+        self.code("env", image="x", env=[{"name": "A B", "value": "1"}])
+        self.code("request", image="x", env="x")
+
+    def test_compose_file_is_filled_in_before_it_is_checked(self):
+        doc, _, risks = self.read(COMPOSE)
+        web_, db = doc["services"]["web"], doc["services"]["db"]
+        self.assertEqual((web_["image"], web_["ports"], risks), ("demo/web:1.0", ["127.0.0.1:8088:80"], []))
+        self.assertEqual(web_["environment"], {"USER_ID": "1000", "PRICE": "5$$", "ZONE": "UTC"})
+        self.assertEqual(db["volumes"], ["/srv/AppData/mein-buero/db:/var/lib/postgresql/data", "/scratch"])
+        self.assertEqual(web_["volumes"][0]["source"], "/srv/AppData/mein-buero/html")
+        self.assertEqual(doc["x-casaos"]["main"], "web")
+        text, where = recipe.build(doc, "own:x", "X")
+        built = yaml.load(text, recipe._Loader)
+        self.assertEqual((built["name"], where["port"], built["services"]["web"]["labels"]["homelab-map.port"]),
+                         ("rackglow-mein-buero", "8088", "8088"))
+
+    def test_compose_problems_are_named(self):
+        svc = "services: {a: {image: x, %s}}"
+        for v, name in (("$SECRET", "$SECRET"), ("${SECRET}", "$SECRET"), ("${A:?no}", "${A:?no}"), ("${A:-${B}}", "${A:-${B}}")):
+            self.assertEqual(self.code("variable", compose=svc % f"environment: {{K: '{v}'}}"), name)
+        for v in ("~/x:/x", "../x:/x", "./a/../../x:/x"):
+            self.code("folder", compose=svc % f"volumes: ['{v}']")
+        for v in ("build: .", "env_file: .env", "ports: 80", "volumes: 5", "security_opt: ['${S:-seccomp=/data/x}']"):
+            self.code("recipe", compose=svc % v)
+        for text in ("", "services: []", "a: [", "services: {a: {image: x}}\nvolumes: [a]", "services: {a: {image: x}}\nx-casaos: 5"):
+            self.code("recipe", compose=text)
+
+    def test_ties_to_existing_things_and_rights_are_listed(self):
+        _, _, risks = self.read("""
+services:
+  a: {image: x, network_mode: "container:vpn", privileged: "${P:-true}", volumes: ["${D:-/etc}:/x", "/srv/ok:/ok", "old:/old"]}
+  b: {image: x, network_mode: "service:a"}
+  c: {image: x, network_mode: other_net}
+networks: {default: {name: proxy}, mine: {}}
+volumes: {old: {external: true}, new: }
+""")
+        self.assertEqual(sorted(risks), [["joins", "vpn"], ["network", "other_net"], ["network", "proxy"], ["path", "/etc"],
+                                         ["privileged", ""], ["volume", "old"]])
 
 
 INDEX = {"apps": [{"id": "org.example.demo", "title": "Demo", "tagline": "A demo", "category": "Media", "content_hash": "h1",
@@ -251,6 +340,51 @@ class Service(StoreCase):
         self.code("catalogue", Catalogue(str(self.dir / "empty"), again.fetch).apps)
 
 
+class OwnContainers(StoreCase):
+    FORM = {"title": "Mein Web", "form": {"image": "nginx", "ports": [{"port": "8088", "target": "80"}]}}
+
+    def test_off_unless_switched_on(self):
+        self.assertFalse(self.store.status()["own"])
+        self.code("unknown", self.store.create, self.FORM)
+        self.assertEqual(self.calls, [])
+
+    def test_create_stop_start_remove(self):
+        self.store.cfg["own_containers"] = True
+        self.store.create(self.FORM)
+        self.assertEqual(self.wait()["state"], "done")
+        app = self.store.status()["apps"][0]
+        self.assertEqual((app["id"], app["name"], app["title"], app["own"], app["images"], app["web"]["port"]),
+                         ("own:mein-web", "mein-web", "Mein Web", True, ["nginx"], "8088"))
+        self.code("installed", self.store.create, self.FORM)
+        for action in ("stop", "start", "remove"):
+            self.store.change(action, {"name": "mein-web"})
+            self.assertEqual(self.wait()["state"], "done")
+        self.assertEqual([c[0] for c in self.calls], ["pull", "up", "stop", "up", "down"])
+        self.assertEqual(self.store.status()["apps"], [])
+
+    def test_existing_things_are_left_alone(self):
+        self.store.cfg["own_containers"] = True
+        for code, c in (("container", {"Names": ["/mein-web"]}), ("port_busy", {"Ports": [{"PublicPort": 8088, "Type": "tcp"}]}),
+                        ("container", {"Labels": {"com.docker.compose.project": "rackglow-mein-web"}})):
+            self.docker.list = [c]
+            self.code(code, self.store.create, self.FORM)
+        self.docker.list = []
+        for svc in ("{image: x, environment: 5}", "{image: x, labels: 5}"):
+            self.code("recipe", self.store.create, {"title": "x", "compose": f"services: {{a: {svc}}}"})
+        self.code("image", self.store.create, {"title": "x", "compose": "services: {a: {command: x}}"})
+        self.assertEqual(self.calls, [])
+
+    def test_rights_have_to_be_accepted_exactly_as_shown(self):
+        self.store.cfg["own_containers"] = True
+        req = {"title": "x", "compose": "services: {a: {image: x, privileged: true, pid: host}}"}
+        for accept in (None, True, [["privileged", ""]]):
+            with self.assertRaises(RecipeError) as e:
+                self.store.create({**req, "accept": accept})
+            self.assertEqual((e.exception.code, e.exception.risks), ("risks", [["privileged", ""], ["hostns", "pid"]]))
+        self.store.create({**req, "accept": e.exception.risks})
+        self.assertEqual(self.wait()["state"], "done")
+
+
 class Http(StoreCase):
     def setUp(self):
         super().setUp()
@@ -271,12 +405,19 @@ class Http(StoreCase):
                 return e.code, e.read(), e.headers
 
     def test_every_change_needs_the_password(self):
-        for what in ("install", "start", "stop", "remove"):
+        for what in ("install", "create", "start", "stop", "remove"):
             self.assertEqual(self.call(f"/api/store/{what}", self.req(name="demo"))[0], 403)
+        self.store.failed.clear()
         self.assertEqual(self.call("/api/store/install", self.req(password="correct horse"), "text/plain")[0], 409)
         self.assertEqual(self.calls, [])
         self.assertEqual(self.call("/api/store/install", self.req(password="correct horse"))[0], 200)
         self.wait()
+
+    def test_risks_reach_the_page(self):
+        self.store.cfg["own_containers"] = True
+        body = {"password": "correct horse", "title": "x", "compose": "services: {a: {image: x, privileged: true}}"}
+        code, data, _ = self.call("/api/store/create", body)
+        self.assertEqual((code, json.loads(data)["risks"], self.calls), (409, [["privileged", ""]], []))
 
     def test_guessing_is_slowed_down(self):
         codes = [self.call("/api/store/stop", {"password": "x"})[0] for _ in range(7)]
