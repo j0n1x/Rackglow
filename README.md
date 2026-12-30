@@ -53,6 +53,9 @@ Open `http://<this machine>:8080`. All settings are explained in `config.example
 
 **Update later:** `git pull && docker compose up -d --build`
 
+**On ARM** (a Raspberry Pi, for example): first run `cp extras/docker-compose.arm.yml docker-compose.override.yml`.
+draw.io's renderer only exists for amd64, so `/map.png` and `/map.pdf` are not made there; the live map and the app store work.
+
 **As a file:** the map is also drawn as a still picture at `/map.png`, `/map.pdf` and `/map.drawio`.
 
 **Proxmox token:** Datacenter > Permissions > API Tokens, then give the token itself the `PVEAuditor` role on `/`.
@@ -105,6 +108,8 @@ Never publish `config.yaml`, `.env`, `data/` or screenshots of your own map.
 pip install -r requirements.txt
 python -m unittest discover tests
 ```
+
+CI also builds the images on amd64 and arm64 and installs a real app through them (`tests/store_e2e.py`).
 
 ## Licence
 

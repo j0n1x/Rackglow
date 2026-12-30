@@ -1,0 +1,8 @@
+# For ARM machines (a Raspberry Pi, for example): copy this next to docker-compose.yml as
+# docker-compose.override.yml. draw.io's export server only exists for amd64, so it is left out. The live
+# map and the app store work without it; map.png and map.pdf are not made.
+services:
+  homelab-map:
+    depends_on: !override [docker-proxy]
+  drawio-export:
+    profiles: [amd64-only]
