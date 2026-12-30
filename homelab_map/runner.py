@@ -165,7 +165,12 @@ def run_forever(cfg):
     os.makedirs(os.path.join(data_dir, "output"), exist_ok=True)
     if cfg["outputs"]["web"]["enabled"]:
         from .outputs import web
-        web.start(os.path.join(data_dir, "output"), int(cfg["outputs"]["web"]["port"]))
+        store = None
+        if cfg["store"]["enabled"]:
+            from .store.service import Store
+            store = Store(cfg, log)
+            log("app store is on")
+        web.start(os.path.join(data_dir, "output"), int(cfg["outputs"]["web"]["port"]), store)
         log(f"web viewer on port {cfg['outputs']['web']['port']}")
     stats = None
     if cfg["outputs"]["web"]["enabled"] and (cfg["sources"]["proxmox"]["enabled"] or cfg["sources"]["gpu"] or cfg["sources"]["training"]):

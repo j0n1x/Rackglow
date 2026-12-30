@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: python -m unittest discover tests
+
+  # The real thing: build the images as they are, start the whole stack and install an app from the store
+  stack:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: amd64, runner: ubuntu-24.04}
+          - {arch: arm64, runner: ubuntu-24.04-arm}
+    name: stack (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - name: Configure
+        run: |
+          printf 'COMPOSE_PROFILES=store\nSTORE_PASSWORD=only-for-this-test\n' > .env
+          cat > config.yaml <<'EOF'
+          sources:
+            docker:
+              hosts:
+                - {ip: 127.0.0.1, endpoint: "tcp://docker-proxy:2375"}
+          containers: {}
+          store:
+            password: ${STORE_PASSWORD}
+          EOF
+          mkdir -p data && sudo chown 1000:1000 data
+      - name: Leave out the picture renderer (there is no ARM version of it, see README)
+        if: matrix.arch == 'arm64'
+        run: cp extras/docker-compose.arm.yml docker-compose.override.yml
+      - run: docker compose build
+      - run: docker compose up -d
+      - name: Both catalogue sources, each on its own
+        run: docker compose exec -T homelab-map python - < tests/store_sources.py
+      - name: Install, stop, start and remove a real app
+        run: python3 tests/store_e2e.py
+      - name: Logs
+        if: always()
+        run: docker compose ps -a; docker compose logs --no-color --tail 80

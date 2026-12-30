@@ -1,0 +1,383 @@
+import copy
+import json
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+import yaml
+
+from homelab_map import config
+from homelab_map.config import ConfigError, DEFAULTS
+from homelab_map.model import Graph
+from homelab_map.outputs import web
+from homelab_map.sources import docker
+from homelab_map.store import recipe
+from homelab_map.store.catalogue import Catalogue
+from homelab_map.store.recipe import RecipeError
+from homelab_map.store.service import Store
+
+RECIPE = """
+name: demo
+services:
+  db:
+    image: postgres:17
+    environment: [POSTGRES_PASSWORD=change-me, ANSWER=yes]
+    volumes: ["/DATA/AppData/$AppID/db:/var/lib/postgresql/data"]
+  web:
+    image: demo/web:1.0
+    container_name: demo
+    environment: {MODE: yes, PUID: $PUID, UMASK: 022, HASH: a$$b}
+    ports:
+      - {target: 80, published: "8097", protocol: tcp}
+      - 22:22
+      - 5000-5001:5000-5001/udp
+    volumes:
+      - {type: bind, source: /DATA/AppData/$AppID/config, target: /config}
+      - {type: bind, source: /etc/localtime, target: /etc/localtime}
+      - cache:/cache
+volumes: {cache: {}}
+x-casaos: {id: org.example.demo, main: web, port_map: "8097", scheme: https, index: /admin}
+"""
+
+
+def build(text=RECIPE, **kw):
+    text, web_ = recipe.build(recipe.parse(text), "org.example.demo", "Demo", **kw)
+    return yaml.load(text, recipe._Loader), web_
+
+
+class Recipe(unittest.TestCase):
+    def code(self, code, fn, *args, **kw):
+        with self.assertRaises(RecipeError) as e:
+            fn(*args, **kw)
+        self.assertEqual(e.exception.code, code)
+
+    def test_form_shows_ports_folders_and_settings(self):
+        d = recipe.describe(recipe.parse(RECIPE), "/srv/apps")
+        self.assertEqual([(p["key"], p["port"], p["target"], p["proto"]) for p in d["ports"]],
+                         [("web/0", "8097", "80", "tcp"), ("web/1", "22", "22", "tcp"), ("web/2", "5000-5001", "5000-5001", "udp")])
+        self.assertEqual([f["path"] for f in d["folders"]], ["/srv/apps/AppData/demo/db", "/srv/apps/AppData/demo/config"])
+        self.assertIn({"key": "db/ANSWER", "name": "ANSWER", "service": "db", "value": "yes"}, d["env"])
+        self.assertEqual(d["risks"], [])
+
+    def test_own_values_end_up_in_the_compose_file(self):
+        doc, where = build(ports={"web/0": "9000", "web/2": "6000-6001"}, folders={"web/0": "/mnt/big/config/"},
+                           env={"db/POSTGRES_PASSWORD": "pa$$w$ord"})
+        s = doc["services"]
+        self.assertEqual((s["web"]["ports"][0]["published"], s["web"]["ports"][1:]), ("9000", ["22:22", "6000-6001:5000-5001/udp"]))
+        self.assertEqual(s["web"]["volumes"][0]["source"], "/mnt/big/config")
+        self.assertEqual(s["web"]["volumes"][2], "cache:/cache")
+        self.assertEqual(s["db"]["volumes"], ["/DATA/AppData/demo/db:/var/lib/postgresql/data"])
+        self.assertEqual(s["db"]["environment"], {"POSTGRES_PASSWORD": "pa$$$$w$$ord", "ANSWER": "yes"})
+        self.assertEqual(s["web"]["environment"], {"MODE": "yes", "PUID": "$PUID", "UMASK": "022", "HASH": "a$$b"})
+        self.assertEqual((where["port"], where["scheme"], where["path"]), ("9000", "https", "/admin"))
+        self.assertEqual((doc["name"], s["web"]["labels"]["homelab-map.port"]), ("rackglow-demo", "9000"))
+        self.assertNotIn("rackglow.main", s["db"]["labels"])
+
+    def test_bad_values_are_refused(self):
+        for v in ("0", "70000", "80;", "", "80-81", None):
+            self.code("port", build, ports={"web/0": v})
+        for v in ("relative", "/a/../etc", "/", "/a:b", "/a$HOME", "/a\nb"):
+            self.code("folder", build, folders={"web/0": v})
+        self.code("port_twice", build, ports={"web/0": "22"})
+
+    def test_recipes_cannot_read_files_or_run_programs_in_the_maps_container(self):
+        for extra in ("env_file: /config/config.yaml", "build: .", "extends: {file: /etc/passwd, service: a}",
+                      "provider: {type: evil}", "secrets: [a]", "label_file: /x"):
+            self.code("recipe", recipe.parse, f"name: a\nservices:\n  a:\n    image: x\n    {extra}\n")
+        base = "name: a\nservices: {a: {image: x}}\n"
+        for extra in ("include: [/x.yml]", "secrets: {a: {file: /x}}", "configs: {a: {file: /x}}", "configs: {a: {environment: X}}"):
+            self.code("recipe", recipe.parse, base + extra)
+        for text in ("", "[]", "name: a", "name: ../a\nservices: {a: {image: x}}", "a: [", "name: a\nservices: {a: x}"):
+            self.code("recipe", recipe.parse, text)
+
+    def test_recipes_cannot_get_around_the_warnings_or_into_other_stacks(self):
+        service = "name: a\nservices: {a: {image: x, %s}}\n"
+        for extra in (
+                # compose fills these in only after the risks were worked out
+                'network_mode: "${X:-host}"', 'volumes: [{type: "${X:-bind}", source: /etc, target: /h}]',
+                'volumes: ["/DATA/${X:-../etc}:/h"]', 'volumes: ["/DATA/.$X./etc:/h"]', 'privileged: "$X"',
+                # relative to the compose file, so they end up anywhere
+                'volumes: [{type: bind, source: x/../../../etc, target: /h}]', 'volumes: ["./x:/h"]', 'volumes: ["~/x:/h"]',
+                "volumes: [{type: image, source: x, target: /h}]",
+                # another container's network is how the Docker write proxy is reached
+                'network_mode: "container:homelab-map"', 'network_mode: homelab-map_store', 'pid: "container:homelab-map"', 'ipc: "container:homelab-map"',
+                # compose reads this file where it runs, which is the map's container
+                'security_opt: ["seccomp:/config/config.yaml"]', 'security_opt: [seccomp=/data/x.json]'):
+            self.code("recipe", recipe.parse, service % extra)
+        base = service % "networks: [n]"
+        for extra in ("networks: {n: {external: true, name: rackglow_store}}", "networks: {n: {driver: macvlan}}",
+                      "networks: {n: {driver_opts: {parent: eth0}}}", 'networks: {n: {name: "${X:-rackglow_store}"}}',
+                      "volumes: {v: {external: true}}", "volumes: {v: {name: other_db}}"):
+            self.code("recipe", recipe.parse, base + extra)
+        for fine in ('user: "$PUID:${PGID}"', "security_opt: [seccomp:unconfined, no-new-privileges:true]",
+                     'environment: {A: "${B:-c}"}', "network_mode: bridge", "network_mode: host", 'network_mode: "service:a"'):
+            recipe.parse(service % fine)
+
+    def test_recipes_cannot_set_the_maps_own_labels(self):
+        doc, _ = build("name: a\nservices: {a: {image: x}, b: {image: x, labels: [homelab-map.hide=true, rackglow.main=1, a.b=c]}}")
+        self.assertEqual(doc["services"]["b"]["labels"], {"a.b": "c", "rackglow.app": "org.example.demo"})
+
+    def test_far_reaching_rights_are_listed(self):
+        doc = recipe.parse("""
+name: a
+services:
+  a:
+    image: x
+    privileged: true
+    network_mode: host
+    pid: host
+    cap_add: [NET_ADMIN]
+    devices: ["/dev/dri:/dev/dri"]
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock", "/:/host:ro", "/DATA/../etc:/x"]
+""")
+        self.assertEqual([r[0] for r in recipe.risks(doc)],
+                         ["privileged", "hostnet", "hostns", "cap", "device", "docker", "docker", "path"])
+
+
+INDEX = {"apps": [{"id": "org.example.demo", "title": "Demo", "tagline": "A demo", "category": "Media", "content_hash": "h1",
+                   "architectures": ["amd64"], "icon": "/apps/org.example.demo/assets/icon.svg"},
+                  {"id": "../evil", "title": "no"}]}
+
+
+class FakeDocker:
+    def __init__(self):
+        self.list, self.nets, self.down = [], [], False
+
+    def containers(self):
+        if self.down:
+            raise OSError("refused")
+        return self.list
+
+    def get(self, path):
+        return self.nets if path == "/networks" else {"Arch": "amd64"}
+
+
+class StoreCase(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir, self.calls, self.fail, self.gate = Path(tmp.name), [], None, threading.Event()
+        self.gate.set()
+        self.files = {"/index.json": json.dumps(INDEX).encode(),
+                      "/index.de_DE.json": b'{"apps": [{"id": "org.example.demo", "tagline": "Eine Demo"}]}',
+                      "/apps/org.example.demo/docker-compose.yml": RECIPE.encode(),
+                      "/apps/org.example.demo/meta.json": b'{"description": "Long", "tips": {"before_install": "Hi"}}',
+                      "/apps/org.example.demo/assets/icon.svg": b"<svg/>"}
+        self.docker = FakeDocker()
+        cfg = copy.deepcopy(DEFAULTS)
+        cfg["data_dir"] = tmp.name
+        cfg["store"].update(enabled=True, password="correct horse")
+        cfg["sources"]["docker"]["hosts"] = [{"ip": "10.0.0.2", "endpoint": "tcp://docker-proxy:2375"}]
+        self.store = Store(cfg, lambda m: None, Catalogue(str(self.dir / "cache"), self.fetch), self.run_, self.docker)
+
+    def fetch(self, path):
+        if path not in self.files:
+            raise urllib.error.HTTPError(path, 404, "not found", {}, None)
+        return self.files[path]
+
+    def run_(self, args, env, on_line):
+        self.gate.wait(5)
+        self.calls.append((args[4], env))
+        if args[4] == self.fail:
+            on_line("no space left on device")
+            return 1
+        return 0
+
+    def wait(self):
+        for _ in range(200):
+            if self.store.job["state"] != "busy":
+                return self.store.job
+            time.sleep(.01)
+        raise AssertionError("job never ended")
+
+    def req(self, **kw):
+        return {"id": "org.example.demo", "hash": "h1", **kw}
+
+    def code(self, code, fn, *args):
+        with self.assertRaises(RecipeError) as e:
+            fn(*args)
+        self.assertEqual(e.exception.code, code)
+
+
+class Service(StoreCase):
+    def test_from_catalogue_to_installed_to_removed(self):
+        self.assertEqual([(a["title"], a["tagline"]) for a in self.store.list("de")], [("Demo", "Eine Demo")])
+        self.assertEqual(self.store.app("org.example.demo", "de")["tips"], "Hi")
+        self.store.install(self.req(ports={"web/0": "9000"}))
+        self.assertEqual(self.wait()["state"], "done")
+        self.assertEqual([c[0] for c in self.calls], ["pull", "up"])
+        s = self.store.status()
+        self.assertEqual((s["host"], s["apps"][0]["web"], s["apps"][0]["state"]),
+                         ("10.0.0.2", {"port": "9000", "scheme": "https", "path": "/admin"}, "stopped"))
+        self.docker.list = [{"State": "running", "Labels": {"com.docker.compose.project": "rackglow-demo"}}]
+        self.assertEqual(self.store.status()["apps"][0]["state"], "running")
+        self.docker.list[0]["State"] = "restarting"
+        self.assertEqual(self.store.status()["apps"][0]["state"], "restarting")
+        self.code("installed", self.store.install, self.req())
+        self.store.change("remove", {"name": "demo"})
+        self.assertEqual(self.wait()["state"], "done")
+        self.assertEqual((self.calls[-1][0], self.store.status()["apps"]), ("down", []))
+
+    def test_compose_never_sees_the_maps_own_secrets(self):
+        import os
+        from unittest import mock
+        with mock.patch.dict(os.environ, {"UNIFI_PASS": "hunter2", "COMPOSE_PROFILES": "store"}):
+            self.store.install(self.req())
+            self.wait()
+        self.assertEqual(set(self.calls[0][1]), {"PATH", "HOME", "DOCKER_CONFIG", "DOCKER_HOST", "AppID", "TZ", "PUID", "PGID"})
+
+    def test_a_failed_install_leaves_nothing_behind_and_says_why(self):
+        self.fail = "up"
+        self.store.install(self.req())
+        job = self.wait()
+        self.assertEqual((job["state"], job["error"]), ("failed", "no space left on device"))
+        self.assertEqual(([c[0] for c in self.calls], self.store.status()["apps"]), (["pull", "up", "down"], []))
+
+    def test_existing_containers_and_ports_are_left_alone(self):
+        self.docker.list = [{"Names": ["/demo"], "Ports": []}]
+        self.code("container", self.store.install, self.req())
+        self.docker.list = [{"Names": ["/x"], "Ports": [{"PublicPort": 8097, "Type": "tcp"}]}]
+        self.code("port_busy", self.store.install, self.req())
+        self.code("unknown", self.store.change, "remove", {"name": "x"})
+        self.code("unknown", self.store.change, "remove", {"name": "../.."})
+        self.docker.down = True
+        self.code("docker", self.store.install, self.req())
+        self.assertEqual(self.calls, [])
+
+    def test_networks_of_other_stacks_are_not_joined(self):
+        # compose only warns about a network that belongs to someone else, and joins it
+        self.files["/apps/org.example.demo/docker-compose.yml"] = (RECIPE + "networks: {store: {name: rackglow_store}}\n").encode()
+        self.docker.nets = [{"Name": "rackglow_store"}]
+        self.code("network", self.store.install, self.req())
+        self.assertEqual(self.calls, [])
+        self.docker.nets = [{"Name": "bridge"}]
+        self.store.install(self.req())
+        self.assertEqual(self.wait()["state"], "done")
+
+    def test_a_download_cut_short_falls_back_to_the_other_source(self):
+        import http.client
+        import io
+        from unittest import mock
+        from homelab_map.store import catalogue
+        with mock.patch.object(catalogue.urllib.request, "urlopen", side_effect=[http.client.IncompleteRead(b""), io.BytesIO(b"ok")]):
+            self.assertEqual(catalogue.download("/index.json"), b"ok")
+
+    def test_one_job_at_a_time_and_only_what_was_shown(self):
+        self.code("changed", self.store.install, self.req(hash="old"))
+        self.gate.clear()
+        self.store.install(self.req())
+        self.code("busy", self.store.change, "stop", {"name": "demo"})
+        self.gate.set()
+        self.wait()
+
+    def test_download_progress(self):
+        lines = [{"id": "a", "parent_id": "I", "status": "Working", "text": "Downloading", "percent": 50},
+                 {"id": "b", "parent_id": "I", "status": "Done", "text": "Pull complete", "percent": 100}]
+        seen = []
+
+        def run(args, env, on_line):
+            for l in lines if args[4] == "pull" else []:
+                on_line(json.dumps(l))
+                seen.append(self.store.job["percent"])
+            return 0
+        self.store.run = run
+        self.store.install(self.req())
+        self.wait()
+        self.assertEqual(seen, [40, 70])
+
+    def test_catalogue_source_down(self):
+        self.store.list("")
+        again = Catalogue(str(self.dir / "cache"), lambda p: (_ for _ in ()).throw(OSError("down")))
+        self.assertEqual(list(again.apps()), ["org.example.demo"])
+        self.code("catalogue", Catalogue(str(self.dir / "empty"), again.fetch).apps)
+
+
+class Http(StoreCase):
+    def setUp(self):
+        super().setUp()
+        self.out = self.dir / "output"
+        self.out.mkdir()
+        self.server = web.start(str(self.out), 0, self.store)
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        self.base = f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def call(self, path, body=None, kind="application/json"):
+        r = urllib.request.Request(self.base + path, json.dumps(body).encode() if body is not None else None, {"Content-Type": kind})
+        try:
+            with urllib.request.urlopen(r) as resp:
+                return resp.status, resp.read(), resp.headers
+        except urllib.error.HTTPError as e:
+            with e:
+                return e.code, e.read(), e.headers
+
+    def test_every_change_needs_the_password(self):
+        for what in ("install", "start", "stop", "remove"):
+            self.assertEqual(self.call(f"/api/store/{what}", self.req(name="demo"))[0], 403)
+        self.assertEqual(self.call("/api/store/install", self.req(password="correct horse"), "text/plain")[0], 409)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.call("/api/store/install", self.req(password="correct horse"))[0], 200)
+        self.wait()
+
+    def test_guessing_is_slowed_down(self):
+        codes = [self.call("/api/store/stop", {"password": "x"})[0] for _ in range(7)]
+        self.assertEqual(codes, [403] * 5 + [429] * 2)
+        self.assertEqual(self.call("/api/store/install", self.req(password="correct horse"))[0], 429)
+
+    def test_pictures_only_from_the_catalogue_and_never_as_a_page(self):
+        code, data, head = self.call("/api/store/asset?id=org.example.demo&file=icon.svg")
+        self.assertEqual((code, data, head["Content-Type"]), (200, b"<svg/>", "image/svg+xml"))
+        self.assertIn("sandbox", head["Content-Security-Policy"])
+        for q in ("id=org.example.demo&file=../docker-compose.yml", "id=../evil&file=icon.svg", "id=org.example.demo&file=a.html"):
+            self.assertEqual(self.call(f"/api/store/asset?{q}")[0], 404)
+
+    def test_without_the_store_nothing_of_it_is_there(self):
+        self.assertIn("store.js", (self.out / "index.html").read_text("utf8"))
+        off = web.start(str(self.out), 0)
+        self.addCleanup(off.server_close)
+        self.addCleanup(off.shutdown)
+        self.base = f"http://127.0.0.1:{off.server_address[1]}"
+        self.assertEqual((self.call("/api/store/status")[0], self.call("/api/store/install", {})[0]), (404, 404))
+        self.assertNotIn("store.js", (self.out / "index.html").read_text("utf8"))
+        self.assertFalse((self.out / "store.js").exists())
+
+
+class Config(unittest.TestCase):
+    def load(self, text):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "c.yaml").write_text(text, "utf8")
+            return config.load(str(Path(d) / "c.yaml"))["store"]
+
+    def test_off_unless_configured_and_never_without_a_password(self):
+        self.assertFalse(self.load("title: x")["enabled"])
+        self.assertTrue(self.load("store: {password: long enough}")["enabled"])
+        for bad in ("{}", "{password: short}", "{password: long enough, folder: data}", "{password: long enough, folder: /}"):
+            with self.assertRaises(ConfigError):
+                self.load(f"store: {bad}")
+
+
+class OnTheMap(unittest.TestCase):
+    def test_store_app_is_drawn_with_its_name_and_address(self):
+        labels = {"rackglow.main": "true", "homelab-map.name": "MariaDB", "homelab-map.port": "9000",
+                  "homelab-map.scheme": "https", "homelab-map.path": "/admin"}
+
+        class Client:
+            def __init__(self, endpoint): pass
+            def image_labels(self, image): return {}
+            def containers(self):
+                return [{"Names": ["/mariadb"], "State": "running", "Labels": labels, "Ports": []}]
+        from unittest import mock
+        g, cfg = Graph(), copy.deepcopy(DEFAULTS)
+        cfg["containers"]["lookup_online"] = False
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(docker, "DockerClient", Client):
+            docker.apply(g, {"hosts": [{"ip": "10.0.0.2", "endpoint": "tcp://x:1"}]}, cfg["containers"], d, {})
+        n = next(n for n in g.nodes.values() if n.kind == "container")
+        self.assertEqual((n.name, n.port, n.url), ("MariaDB", ":9000", "https://10.0.0.2:9000/admin"))
+
+
+if __name__ == "__main__":
+    unittest.main()

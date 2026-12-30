@@ -139,6 +139,14 @@ outputs:
   #   token_secret: ${BOOKSTACK_TOKEN_SECRET}
   #   page_id: 12
 
+# App store: install apps from the ZimaOS/CasaOS catalogue on this machine, from the map. Off unless configured.
+# Also needs COMPOSE_PROFILES=store and STORE_PASSWORD in .env. Read "App store" in the README first.
+# store:
+#   password: ${STORE_PASSWORD}      # at least 8 characters; asked for before every change
+#   folder: /DATA                    # where apps keep their data on this machine
+#   puid: 1000                       # the user apps run as, where they support it
+#   pgid: 1000
+
 # Alerts: new warnings, and failures. Each is sent once, not every minute.
 # notify:
 #   gotify: {url: http://192.168.1.12:8085, token: ${GOTIFY_TOKEN}}

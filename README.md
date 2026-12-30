@@ -19,6 +19,7 @@ running and how busy it is, and highlights what has stopped.
 - **Arranges itself for your screen.** A tree on a computer, an indented list on a phone. Drag machines where you want them; your browser remembers
 - **Traces the way.** Point at a machine to light up its connection back to the internet; click a running one to use it right there in a pop-up (or see its details)
 - Dark and light, English and German, and it respects "reduce motion"
+- **App store** (off by default): install apps on this machine from the ZimaOS/CasaOS catalogue, with one click
 - **Demo mode** (button at the top): addresses, subnets and ports become placeholders, for screenshots and videos
 
 | Light | Phone |
@@ -52,6 +53,9 @@ Open `http://<this machine>:8080`. All settings are explained in `config.example
 
 **Update later:** `git pull && docker compose up -d --build`
 
+**On ARM** (a Raspberry Pi, for example): first run `cp extras/docker-compose.arm.yml docker-compose.override.yml`.
+draw.io's renderer only exists for amd64, so `/map.png` and `/map.pdf` are not made there; the live map and the app store work.
+
 **As a file:** the map is also drawn as a still picture at `/map.png`, `/map.pdf` and `/map.drawio`.
 
 **Proxmox token:** Datacenter > Permissions > API Tokens, then give the token itself the `PVEAuditor` role on `/`.
@@ -69,6 +73,30 @@ so bind it to a private address.
 machine then shows how far the run is, the loss and when it will be done. It only reads the log, and it
 has no login either.
 
+## App store
+
+Browse about 180 self-hosted apps, change ports, folders and settings, and install them on the machine the
+map runs on. You can start, stop and remove what you installed; removing keeps the app's data. Containers you
+already have are never touched.
+
+1. In `.env`, add `COMPOSE_PROFILES=store` and `STORE_PASSWORD=<a long password>`.
+2. In `config.yaml`, add:
+   ```yaml
+   store:
+     password: ${STORE_PASSWORD}
+     folder: /DATA      # where apps keep their data
+   ```
+3. `docker compose up -d --build`
+
+**Know what you switch on.** Installing needs write access to Docker, which is as good as root on that
+machine. It goes through a second socket proxy that only the map can reach, and every change needs the
+password. The page itself is plain http, so anyone who can listen in on your network could read the password:
+put the map behind HTTPS if you don't trust everyone in it. Apps are made by others; ones that ask for
+far-reaching rights show a warning first. Many come with a default password: change it after installing.
+
+The catalogue comes from [CasaOS-AppStore](https://github.com/IceWhaleTech/CasaOS-AppStore) by IceWhale.
+rackglow isn't connected to them. Not possible yet: updating an app by click, other catalogues, other Docker hosts.
+
 ## Keep it private
 
 The page has no login and shows names and IP addresses. Keep it on your home network or behind a VPN.
@@ -80,6 +108,8 @@ Never publish `config.yaml`, `.env`, `data/` or screenshots of your own map.
 pip install -r requirements.txt
 python -m unittest discover tests
 ```
+
+CI also builds the images on amd64 and arm64 and installs a real app through them (`tests/store_e2e.py`).
 
 ## Licence
 

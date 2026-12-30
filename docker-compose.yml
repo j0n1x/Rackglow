@@ -16,6 +16,7 @@ services:
     ports:
       - "8080:8080"                    # built-in viewer; no login, keep it on your LAN or behind SSO
     depends_on: [drawio-export, docker-proxy]
+    networks: [default, store]
     labels:
       homelab-map.hide: "true"         # don't draw this stack on the map
 
@@ -42,3 +43,27 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     labels:
       homelab-map.hide: "true"
+
+  # For the app store only: WRITE access to this host's Docker, which is as good as root on this machine.
+  # Only starts with COMPOSE_PROFILES=store in .env, and only homelab-map can reach it.
+  docker-store-proxy:
+    image: tecnativa/docker-socket-proxy:latest
+    container_name: homelab-map-docker-store-proxy
+    profiles: [store]
+    restart: unless-stopped
+    environment:
+      CONTAINERS: 1
+      IMAGES: 1
+      NETWORKS: 1
+      VOLUMES: 1
+      INFO: 1
+      POST: 1
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [store]
+    labels:
+      homelab-map.hide: "true"
+
+networks:
+  store:
+    internal: true

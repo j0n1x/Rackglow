@@ -76,6 +76,14 @@ DEFAULTS = {
         "bookstack": {"enabled": False, "url": "", "token_id": "", "token_secret": "", "page_id": 0},
         "web": {"enabled": True, "port": 8080},
     },
+    "store": {
+        "enabled": False,
+        "password": "",                  # asked for before every change
+        "endpoint": "tcp://docker-store-proxy:2375",
+        "folder": "/DATA",               # where apps keep their data, on the machine itself
+        "puid": 1000,                    # the user apps run as, where they support it
+        "pgid": 1000,
+    },
     "render": {"export_url": "http://drawio-export:8000"},
     "notify": {
         "gotify": {"url": "", "token": ""},
@@ -156,4 +164,11 @@ def load(path):
         out = raw.get("outputs", {}).get(key)
         if isinstance(out, dict) and "enabled" not in out:
             cfg["outputs"][key]["enabled"] = True
+    if isinstance(raw.get("store"), dict) and "enabled" not in raw["store"]:
+        cfg["store"]["enabled"] = True
+    if cfg["store"]["enabled"]:
+        if len(str(cfg["store"]["password"] or "")) < 8:
+            raise ConfigError("store.password needs at least 8 characters: the store can start anything on this machine")
+        if not re.match(r"^(/[^/:$]+)+/?$", str(cfg["store"]["folder"])) or ".." in cfg["store"]["folder"].split("/"):
+            raise ConfigError("store.folder must be a full path like /DATA")
     return cfg
