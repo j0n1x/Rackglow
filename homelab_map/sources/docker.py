@@ -23,7 +23,7 @@ import urllib.parse
 
 from ..model import Node
 from .. import grouping
-from . import cached
+from . import cached, read_json, write_json
 
 HELPER_RE = re.compile(r"(^|[-_])(db|database|postgres|postgresql|pg|mariadb|mysql|mongo|mongodb|redis|valkey|"
                        r"memcached|broker|rabbitmq|worker|proxy|gotenberg|tika|machine[-_]learning|ml|cache|"
@@ -163,14 +163,13 @@ def apply(graph, cfg, ccfg, data_dir, describe_cache):
             continue
         # A stopped container publishes no ports: remember the last ones seen
         ports_file = os.path.join(data_dir, "cache", f"{key}-ports.json")
-        known = json.load(open(ports_file, encoding="utf8")) if os.path.exists(ports_file) else {}
+        known = read_json(ports_file, {})
         for c in raw:
             if c["ports"]:
                 known[c["name"]] = c["ports"]
             elif c["state"] != "running" and c["name"] in known:
                 c["ports"] = known[c["name"]]
-        with open(ports_file, "w", encoding="utf8") as f:
-            json.dump(known, f, indent=1)
+        write_json(ports_file, known)
         node = graph.find(host["ip"]) if host.get("ip") else None
         if node is None and host.get("name"):
             node = graph.find(host["name"])

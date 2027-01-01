@@ -15,10 +15,28 @@ services:
       # - ./caddy_key:/config/caddy_key:ro
     ports:
       - "8080:8080"                    # built-in viewer; no login, keep it on your LAN or behind SSO
-    depends_on: [drawio-export, docker-proxy]
+    depends_on:
+      data-owner: {condition: service_completed_successfully}
+      drawio-export: {condition: service_started}
+      docker-proxy: {condition: service_started}
     networks: [default, store]
     labels:
       homelab-map.hide: "true"         # don't draw this stack on the map
+
+  # Runs for a moment before each start: Docker creates ./data as root, but the map runs as user 1000.
+  # (Uses an image that is needed anyway.)
+  data-owner:
+    image: tecnativa/docker-socket-proxy:latest
+    container_name: homelab-map-data-owner
+    user: "0:0"
+    entrypoint: ["sh", "-c", "chown -R 1000:1000 /data || true"]
+    network_mode: none
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_READ_SEARCH]
+    volumes:
+      - ./data:/data
+    labels:
+      homelab-map.hide: "true"
 
   # Renders the map to PNG/PDF. Only reachable from homelab-map (no ports published).
   drawio-export:
@@ -36,6 +54,7 @@ services:
     container_name: homelab-map-docker-proxy
     restart: unless-stopped
     environment:
+      DISABLE_IPV6: 1                  # only used inside Compose's own IPv4 network; won't start without IPv6 otherwise
       CONTAINERS: 1
       IMAGES: 1
       POST: 0
@@ -52,6 +71,7 @@ services:
     profiles: [store]
     restart: unless-stopped
     environment:
+      DISABLE_IPV6: 1                  # only used inside Compose's own IPv4 network; won't start without IPv6 otherwise
       CONTAINERS: 1
       IMAGES: 1
       NETWORKS: 1

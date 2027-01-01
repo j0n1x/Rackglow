@@ -24,16 +24,16 @@ internet_label: Internet        # e.g. your ISP's name
 sources:
   # UniFi builds the tree: gateway -> switches/APs -> devices, plus networks and WireGuard peers.
   # Create a local "View Only" admin (Settings > Admins & Users), not your own account.
-  unifi:
-    url: https://192.168.1.1
-    username: ${UNIFI_USER}
-    password: ${UNIFI_PASS}
-    # site: default
-    # verify_tls: false          # consoles use a self-signed certificate
-    # clients: fixed_ip          # fixed_ip | all | none: which clients to draw
-    # lane_networks: auto        # networks drawn as a lane off the gateway; "auto" = all but your main one
-    # wireguard: true
-    # guess_guests: true         # VMs sharing a host's switch port are drawn under that host
+  # unifi:
+  #   url: https://192.168.1.1
+  #   username: ${UNIFI_USER}
+  #   password: ${UNIFI_PASS}
+  #   # site: default
+  #   # verify_tls: false          # consoles use a self-signed certificate
+  #   # clients: fixed_ip          # fixed_ip | all | none: which clients to draw
+  #   # lane_networks: auto        # networks drawn as a lane off the gateway; "auto" = all but your main one
+  #   # wireguard: true
+  #   # guess_guests: true         # VMs sharing a host's switch port are drawn under that host
 
   # Proxmox: which VMs/LXCs run where, and whether they're running.
   # Token: Datacenter > Permissions > API Tokens, then give it the PVEAuditor role on "/".
@@ -57,7 +57,7 @@ sources:
   # For another host, run tecnativa/docker-socket-proxy there and point at it.
   docker:
     hosts:
-      - ip: 192.168.1.12
+      - ip: 192.168.1.12             # change this: the address of the machine rackglow runs on
         endpoint: tcp://docker-proxy:2375
       # - name: NAS
       #   ip: 192.168.1.20

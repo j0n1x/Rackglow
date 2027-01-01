@@ -52,7 +52,6 @@ jobs:
             own_containers: true
             manage_containers: true
           EOF
-          mkdir -p data && sudo chown 1000:1000 data
       - name: Leave out the picture renderer (there is no ARM version of it, see README)
         if: matrix.arch == 'arm64'
         run: cp extras/docker-compose.arm.yml docker-compose.override.yml

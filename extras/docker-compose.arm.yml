@@ -3,6 +3,8 @@
 # map and the app store work without it; map.png and map.pdf are not made.
 services:
   homelab-map:
-    depends_on: !override [docker-proxy]
+    depends_on: !override
+      data-owner: {condition: service_completed_successfully}
+      docker-proxy: {condition: service_started}
   drawio-export:
     profiles: [amd64-only]

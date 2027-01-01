@@ -17,6 +17,7 @@ from .config import redact
 from .layout import LayoutError
 from .model import KIND_ORDER, ip_key
 from .outputs.bookstack import BookStack
+from .sources import read_json, write_json
 
 
 def log(msg):
@@ -24,16 +25,11 @@ def log(msg):
 
 
 def load_state(data_dir):
-    path = os.path.join(data_dir, "state.json")
-    if os.path.exists(path):
-        with open(path, encoding="utf8") as f:
-            return json.load(f)
-    return {}
+    return read_json(os.path.join(data_dir, "state.json"), {})
 
 
 def save_state(data_dir, state):
-    with open(os.path.join(data_dir, "state.json"), "w", encoding="utf8") as f:
-        json.dump(state, f, indent=2)
+    write_json(os.path.join(data_dir, "state.json"), state, indent=2)
 
 
 def alert(cfg, state, key, title, message):
