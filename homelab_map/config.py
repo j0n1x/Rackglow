@@ -143,6 +143,8 @@ def _merge(base, extra):
     for k, v in (extra or {}).items():
         if isinstance(v, dict) and isinstance(out.get(k), dict):
             out[k] = _merge(out[k], v)
+        elif v is None and isinstance(out.get(k), (dict, list)):
+            pass  # "containers:" with every line under it commented out
         else:
             out[k] = v
     return out
@@ -151,19 +153,30 @@ def _merge(base, extra):
 def load(path):
     if not os.path.exists(path):
         raise ConfigError(f"no config at {path} (copy config.example.yaml to get started)")
+    if os.path.isdir(path):
+        raise ConfigError("config.yaml is a folder: Docker makes one when the file is missing. Remove it "
+                          "(rmdir config.yaml), then run: cp config.example.yaml config.yaml")
     with open(path, encoding="utf8") as f:
-        raw = yaml.safe_load(f) or {}
+        try:
+            raw = yaml.safe_load(f) or {}
+        except yaml.MarkedYAMLError as e:  # only the place: the line itself could hold a password
+            mark = e.problem_mark or e.context_mark
+            where = f" in line {mark.line + 1}, column {mark.column + 1}" if mark else ""
+            raise ConfigError(f"{path} isn't valid YAML{where}: check the indentation, quotes and brackets "
+                              "there and just above") from None
+        except (yaml.YAMLError, UnicodeDecodeError):
+            raise ConfigError(f"{path} has characters that can't be read: save it as UTF-8 text") from None
     if not isinstance(raw, dict):
         raise ConfigError(f"{path} should be a YAML mapping")
     cfg = _merge(DEFAULTS, _expand(raw))
     _remember_secrets(cfg)
     # a source is enabled just by being configured, unless it says enabled: false
     for name in ("unifi", "proxmox", "caddy"):
-        src = raw.get("sources", {}).get(name)
+        src = (raw.get("sources") or {}).get(name)
         if isinstance(src, dict) and "enabled" not in src:
             cfg["sources"][name]["enabled"] = True
     for key in ("bookstack",):
-        out = raw.get("outputs", {}).get(key)
+        out = (raw.get("outputs") or {}).get(key)
         if isinstance(out, dict) and "enabled" not in out:
             cfg["outputs"][key]["enabled"] = True
     if isinstance(raw.get("store"), dict) and "enabled" not in raw["store"]:

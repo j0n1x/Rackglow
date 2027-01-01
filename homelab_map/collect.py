@@ -1,10 +1,9 @@
 """Build the graph: run every enabled source, add manual devices, then apply overrides."""
-import json
 import os
 
 from . import checks
 from .model import Graph, Node, KINDS, norm_mac
-from .sources import caddy, docker, proxmox, unifi
+from .sources import caddy, docker, proxmox, read_json, unifi, write_json
 
 
 def collect(cfg):
@@ -17,11 +16,9 @@ def collect(cfg):
     add_devices(graph, cfg["devices"])
     if src["docker"]["hosts"]:
         cache_file = os.path.join(data_dir, "cache", "descriptions.json")
-        describe_cache = json.load(open(cache_file, encoding="utf8")) if os.path.exists(cache_file) else {}
+        describe_cache = read_json(cache_file, {})
         docker.apply(graph, src["docker"], cfg["containers"], data_dir, describe_cache)
-        os.makedirs(os.path.dirname(cache_file), exist_ok=True)
-        with open(cache_file, "w", encoding="utf8") as f:
-            json.dump(describe_cache, f, indent=1)
+        write_json(cache_file, describe_cache)
         drop_known_services(graph)
     apply_overrides(graph, cfg["overrides"])
     if src["caddy"]["enabled"]:

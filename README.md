@@ -39,8 +39,8 @@ cp config.example.yaml config.yaml
 cp .env.example .env
 ```
 
-1. In `config.yaml`, remove the sources you don't have (UniFi is switched on in the example) and fill in the rest.
-   If you leave `containers:` without entries, write `containers: {}`.
+1. In `config.yaml`, set the `ip` under `docker.hosts` to the address of this machine. Have Proxmox or UniFi too?
+   Remove the `#` in front of their lines and fill them in.
 2. Put passwords and tokens in `.env`, never in `config.yaml`.
 3. Check what it finds, then start it:
 
